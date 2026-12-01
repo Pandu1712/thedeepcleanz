@@ -3,6 +3,7 @@ import { X, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { ADMIN_API_URL, getAuthHeaders } from "@/api/admin-api";
+import { MOBILE_OTP_ENABLED } from "@/utils/features";
 
 interface ProfileDrawerProps {
   open: boolean;
@@ -430,42 +431,60 @@ export const ProfileDrawer: React.FC<ProfileDrawerProps> = ({
               <h4 className="text-xs font-black text-[#002a22] uppercase tracking-wider flex items-center gap-1.5">
                 <span>🔐 Security &amp; Access</span>
               </h4>
-              {isAdmin && (
-                <button
-                  onClick={() => setShowChangePasswordForm((v) => !v)}
-                  className="text-[10px] text-[#cb9f5a] font-bold hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  {showChangePasswordForm ? "Cancel" : "Admin Password"}
-                </button>
-              )}
+              <button
+                onClick={() => setShowChangePasswordForm((v) => !v)}
+                className="text-[10px] text-[#cb9f5a] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                {showChangePasswordForm ? "Cancel" : "Change Password"}
+              </button>
             </div>
 
-            <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-2xl p-3.5 flex items-start gap-3">
-              <div className="h-8 w-8 rounded-xl bg-emerald-600/10 border border-emerald-600/20 flex items-center justify-center text-emerald-700 font-bold shrink-0">
-                📱
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-extrabold text-[#002a22]">
-                    {userProfile?.phone ? `+91 ${userProfile.phone}` : "Mobile OTP Login"}
-                  </span>
-                  <span className="text-[9px] font-bold uppercase bg-emerald-600 text-white px-1.5 py-0.2 rounded-md">
-                    Verified
-                  </span>
+            {MOBILE_OTP_ENABLED ? (
+              <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-2xl p-3.5 flex items-start gap-3">
+                <div className="h-8 w-8 rounded-xl bg-emerald-600/10 border border-emerald-600/20 flex items-center justify-center text-emerald-700 font-bold shrink-0">
+                  📱
                 </div>
-                <p className="text-[10px] text-emerald-800 font-medium mt-0.5 leading-snug">
-                  Fast, secure 1-click login enabled via carrier SMS OTP. No passwords required.
-                </p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-extrabold text-[#002a22]">
+                      {userProfile?.phone ? `+91 ${userProfile.phone}` : "Mobile OTP Login"}
+                    </span>
+                    <span className="text-[9px] font-bold uppercase bg-emerald-600 text-white px-1.5 py-0.2 rounded-md">
+                      Verified
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-emerald-800 font-medium mt-0.5 leading-snug">
+                    Fast, secure 1-click login enabled via carrier SMS OTP. No passwords required.
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-2xl p-3.5 flex items-start gap-3">
+                <div className="h-8 w-8 rounded-xl bg-emerald-600/10 border border-emerald-600/20 flex items-center justify-center text-emerald-700 font-bold shrink-0">
+                  ✉️
+                </div>
+                <div className="min-w-0 flex-1">
+                  <span className="text-xs font-extrabold text-[#002a22] block">Email &amp; Password Login</span>
+                  <span className="text-[11px] text-emerald-900 font-semibold block truncate">
+                    {userProfile?.email && !String(userProfile.email).endsWith("@thedeepcleanerz.com")
+                      ? userProfile.email
+                      : "No email added"}
+                  </span>
+                  <p className="text-[10px] text-emerald-800 font-medium mt-0.5 leading-snug">
+                    Use this email and your password to log in. Forgot it? Use "Forgot password" on the login page.
+                  </p>
+                </div>
+              </div>
+            )}
 
-            {isAdmin && showChangePasswordForm && (
+            {showChangePasswordForm && (
               <form onSubmit={handleChangePassword} className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-3xs space-y-3">
                 <div>
-                  <label className="block text-[9px] font-black uppercase text-slate-400 mb-1">Current Admin Password</label>
+                  <label className="block text-[9px] font-black uppercase text-slate-400 mb-1">
+                    Current Password <span className="normal-case font-semibold">(leave empty if you never set one)</span>
+                  </label>
                   <input
                     type="password"
-                    required
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="••••••••"
@@ -473,7 +492,7 @@ export const ProfileDrawer: React.FC<ProfileDrawerProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[9px] font-black uppercase text-slate-400 mb-1">New Admin Password</label>
+                  <label className="block text-[9px] font-black uppercase text-slate-400 mb-1">New Password</label>
                   <input
                     type="password"
                     required
@@ -488,7 +507,7 @@ export const ProfileDrawer: React.FC<ProfileDrawerProps> = ({
                   disabled={isUpdatingPassword}
                   className="w-full text-center py-2.5 rounded-xl bg-[#002a22] hover:bg-[#cb9f5a] text-[#cb9f5a] hover:text-[#002a22] border border-[#cb9f5a]/30 text-xs font-black transition-all active:scale-[0.98] cursor-pointer"
                 >
-                  {isUpdatingPassword ? "Updating..." : "Update Admin Password"}
+                  {isUpdatingPassword ? "Updating..." : "Update Password"}
                 </button>
               </form>
             )}

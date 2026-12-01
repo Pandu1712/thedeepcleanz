@@ -524,6 +524,11 @@ async function readError(res: Response, fallback: string): Promise<Error> {
       window.dispatchEvent(new CustomEvent("portal-session-expired", { detail: { status: res.status } }));
       return new Error("Your login session has expired. Please log in again.");
     }
+    if (res.status === 401 && getAuthToken()) {
+      // Customer token expired (24h unused) or was revoked: log the customer out
+      window.dispatchEvent(new Event("customer-session-expired"));
+      return new Error("Your login session has expired. Please log in again.");
+    }
   }
   if (res.status >= 500 && !serverMsg) {
     return new Error("Server is temporarily unavailable. Please try again in a moment.");

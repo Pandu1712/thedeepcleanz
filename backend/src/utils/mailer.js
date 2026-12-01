@@ -864,6 +864,66 @@ async function sendAdminInquiryEmailUnsafe(inquiry) {
   }
 }
 
+/**
+ * Sends the 6-digit code that confirms a new customer owns their email address (sign-up).
+ * @returns {Promise<{success: boolean, error?: string}>}
+ */
+async function sendSignupVerificationEmail(email, otp, name) {
+  const safeName = String(name || "there")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .slice(0, 80);
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"><title>Verify your email - TheDeep CleanerZ</title></head>
+    <body style="margin:0;padding:0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background-color:#001713;color:#fdfcf7;">
+      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#001713;padding:40px 20px;">
+        <tr><td align="center">
+          <table width="500" border="0" cellspacing="0" cellpadding="0" style="max-width:500px;width:100%;background-color:#00221c;border:1px solid #cb9f5a30;border-radius:24px;overflow:hidden;">
+            <tr><td style="background-color:#002a22;padding:30px;text-align:center;border-bottom:1px solid #cb9f5a20;">
+              <h1 style="margin:0;font-size:24px;font-weight:800;color:#fdfcf7;letter-spacing:1px;">TheDeep CleanerZ</h1>
+              <span style="display:block;font-size:9px;font-weight:bold;text-transform:uppercase;color:#cb9f5a;letter-spacing:3px;margin-top:6px;">Account Verification</span>
+            </td></tr>
+            <tr><td style="padding:40px 30px;text-align:center;">
+              <h2 style="margin-top:0;font-size:18px;color:#cb9f5a;font-weight:700;">Hi ${safeName}, verify your email</h2>
+              <p style="font-size:13px;line-height:1.6;color:#fdfcf7cd;margin-bottom:30px;">
+                Enter this 6-digit code on the website to finish creating your TheDeep CleanerZ account.
+              </p>
+              <div style="display:inline-block;background-color:#001712;border:1px solid #cb9f5a30;border-radius:16px;padding:18px 40px;margin-bottom:30px;">
+                <span style="font-size:32px;font-weight:800;letter-spacing:6px;color:#cb9f5a;font-family:monospace;">${otp}</span>
+              </div>
+              <p style="font-size:11px;color:#fdfcf760;margin:0;">
+                This code is valid for 10 minutes. If you did not try to create an account, you can ignore this email.
+              </p>
+            </td></tr>
+            <tr><td style="background-color:#001712;padding:25px;text-align:center;border-top:1px solid #cb9f5a15;font-size:10px;color:#fdfcf760;">
+              <p style="margin:0;font-weight:bold;text-transform:uppercase;color:#cb9f5a;">&copy; TheDeep CleanerZ. All rights reserved.</p>
+            </td></tr>
+          </table>
+        </td></tr>
+      </table>
+    </body>
+    </html>
+  `;
+  try {
+    const transporter = getTransporter();
+    const senderEmail = process.env.EMAIL_USER || "thedeepcleanerz.info@gmail.com";
+    const info = await transporter.sendMail({
+      from: `"TheDeep CleanerZ" <${senderEmail}>`,
+      to: email,
+      subject: `${otp} is your TheDeep CleanerZ verification code`,
+      html,
+    });
+    console.log(`[Mailer] Sign-up verification email sent to: ${email}`);
+    return { success: true, messageId: info.messageId };
+  } catch (err) {
+    console.error(`[Mailer] Failed to send sign-up verification email to ${email}:`, err.message);
+    return { success: false, error: err.message };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // HTML escaping: every user-supplied value (names, notes, addresses, item titles)
 // is escaped before it is interpolated into an email template, so customers
@@ -915,6 +975,7 @@ module.exports = {
   sendMobileOtpEmail,
   sendForgotPasswordOtpEmail,
   sendAdminInquiryEmail,
+  sendSignupVerificationEmail,
   escapeHtml,
 };
 

@@ -12,6 +12,13 @@ import appCss from "../styles/styles.css?url";
 import { ADMIN_API_URL } from "../api/admin-api";
 import { fastReverseGeocode } from "../utils/geocoding";
 import { startLiveSync } from "../utils/liveSync";
+import { startSessionWatcher } from "../utils/session";
+
+// Runs once in the browser BEFORE any page renders, so a login that has been idle for
+// 24 hours is cleared before the header/profile can show it.
+if (typeof window !== "undefined") {
+  startSessionWatcher();
+}
 import StickyContactButtons from "../components/StickyContactButtons";
 
 function NotFoundComponent() {

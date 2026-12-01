@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import Header from "@/components/Header";
 import { auth, isFirebaseConfigured, describeFirebaseSmsError } from "@/utils/firebase";
+import { MOBILE_OTP_ENABLED } from "@/utils/features";
+import { CustomerEmailAuth } from "@/components/auth/CustomerEmailAuth";
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from "firebase/auth";
 import { fastReverseGeocode } from "@/utils/geocoding";
 import { fetchMyProfile, todayLocalStr,
@@ -132,6 +134,9 @@ function CheckoutPage() {
   const [couponCode, setCouponCode] = useState("");
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
+  const [showEmailAuth, setShowEmailAuth] = useState(false);
+  // true when the login pop-up was opened by the Pay / Book button (then continue to payment)
+  const [emailAuthForPayment, setEmailAuthForPayment] = useState(false);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
 
   // OTP Verification state
@@ -151,12 +156,20 @@ function CheckoutPage() {
     let cancelled = false;
     fetchMyProfile()
       .then((profile) => {
-        if (cancelled || !profile?.id) return;
+        if (cancelled) return;
+        if (!profile?.id) {
+          // Not logged in: ask to log in / create an account right away (cart -> checkout)
+          if (!MOBILE_OTP_ENABLED) {
+            setEmailAuthForPayment(false);
+            setShowEmailAuth(true);
+          }
+          return;
+        }
+        setVerifiedUserId(profile.id); // logged-in customer (email login or OTP login)
         const profilePhone = String(profile.phone || "").replace(/\D/g, "").slice(-10);
         if (!/^[6-9]\d{9}$/.test(profilePhone)) return;
         setOtpVerified(true);
         setVerifiedPhone(profilePhone);
-        setVerifiedUserId(profile.id);
         setPhone((current) => (current ? current : profilePhone));
         if (profile.name && profile.name !== "Customer") {
           setName((current) => (current ? current : profile.name));
@@ -664,6 +677,17 @@ function CheckoutPage() {
 
     const cleanPhone = phone.replace(/\D/g, "");
 
+    if (!MOBILE_OTP_ENABLED) {
+      // Email + password accounts: just require a logged-in customer
+      if (!verifiedUserId) {
+        setEmailAuthForPayment(true);
+        setShowEmailAuth(true);
+        return;
+      }
+      await executePaymentAndBooking();
+      return;
+    }
+
     if (!otpVerified || verifiedPhone !== cleanPhone) {
       setShowOtpModal(true);
       if (!otpSent) {
@@ -917,7 +941,7 @@ function CheckoutPage() {
                     Customer Contact Information
                   </h2>
                 </div>
-                {otpVerified && verifiedPhone === phone.replace(/\D/g, "") && (
+                {MOBILE_OTP_ENABLED && otpVerified && verifiedPhone === phone.replace(/\D/g, "") && (
                   <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full flex items-center gap-1">
                     <CheckCircle2 className="h-3 w-3" /> Verified ✓
                   </span>
@@ -1598,7 +1622,53 @@ function CheckoutPage() {
         </div>
 
         {/* ================= SMS OTP VERIFICATION MODAL ================= */}
-        {showOtpModal && (
+        {showEmailAuth && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+            <div className="bg-white rounded-3xl max-w-sm w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl border border-slate-150 relative">
+              <button
+                type="button"
+                onClick={() => setShowEmailAuth(false)}
+                className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+              <div className="text-center space-y-1">
+                <div className="h-12 w-12 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto mb-2">
+                  <Shield className="h-6 w-6" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#002A22]">
+                  {emailAuthForPayment ? "Log in to confirm your booking" : "Log in or create an account to book"}
+                </h3>
+                <p className="text-xs text-slate-500 font-medium">
+                  Use your email and password. New here? Create an account and verify your email in a few seconds.
+                </p>
+              </div>
+              <CustomerEmailAuth
+                variant="light"
+                initialMode="login"
+                defaults={{ name: name.trim(), email: email.trim(), phone }}
+                submitLabel={emailAuthForPayment ? "Log In & Continue Booking" : "Log In"}
+                onSuccess={async (user) => {
+                  setVerifiedUserId(user.id);
+                  setShowEmailAuth(false);
+                  // Fill any empty contact fields from the account
+                  if (!name.trim() && user.name && user.name !== "Customer") setName(user.name);
+                  if (!email.trim() && user.email && !user.email.endsWith("@thedeepcleanerz.com")) setEmail(user.email);
+                  const accountPhone = String(user.phone || "").replace(/\D/g, "").slice(-10);
+                  if (!phone.trim() && /^[6-9]\d{9}$/.test(accountPhone)) setPhone(accountPhone);
+                  if (emailAuthForPayment) {
+                    await executePaymentAndBooking(user);
+                  } else {
+                    toast.success("You're logged in. Fill in the address and time slot to book.");
+                  }
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {MOBILE_OTP_ENABLED && showOtpModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
             <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl border border-slate-150 relative">
               <button

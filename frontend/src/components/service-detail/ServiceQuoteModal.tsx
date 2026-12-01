@@ -21,6 +21,7 @@ import { type Service } from "@/data/servicesData";
 import { type ServicePlan, postAdminBooking, STANDARD_TIME_SLOTS, getFirstAvailableSlot, areAllSlotsPassedToday } from "@/api/admin-api";
 import { RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "@/utils/firebase";
+import { MOBILE_OTP_ENABLED } from "@/utils/features";
 import { fastReverseGeocode } from "@/utils/geocoding";
 
 interface ServiceQuoteModalProps {
@@ -137,6 +138,12 @@ export const ServiceQuoteModal: React.FC<ServiceQuoteModalProps> = ({
   const handleSendOtp = async () => {
     if (!isPhoneValid) {
       toast.error("Please enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+
+    // Mobile OTP is switched off: submit the quote request straight away
+    if (!MOBILE_OTP_ENABLED) {
+      await submitQuoteDirectly();
       return;
     }
 

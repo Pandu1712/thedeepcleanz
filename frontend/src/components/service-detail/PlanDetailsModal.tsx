@@ -234,7 +234,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
                 className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-[#00241B] via-[#005B36] to-[#007A48] hover:from-[#001712] hover:to-[#005B36] text-white text-xs sm:text-sm font-black uppercase tracking-wider cursor-pointer border-0 shadow-md active:scale-98 transition-all flex items-center justify-center gap-2"
               >
                 <Zap className="h-4 w-4 text-amber-300 fill-amber-300" />
-                <span>Book Slot with OTP (Zero Advance)</span>
+                <span>Book Slot (Zero Advance)</span>
               </button>
             </div>
           )}

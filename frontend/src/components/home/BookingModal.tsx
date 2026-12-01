@@ -44,6 +44,8 @@ import { todayLocalStr,
 } from "@/api/admin-api";
 import { RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
 import { auth, isFirebaseConfigured, describeFirebaseSmsError } from "@/utils/firebase";
+import { MOBILE_OTP_ENABLED } from "@/utils/features";
+import { CustomerEmailAuth } from "@/components/auth/CustomerEmailAuth";
 import { fastReverseGeocode } from "@/utils/geocoding";
 import { GUNTUR_LOCATIONS } from "@/data/homeLocationData";
 import type { CartItem } from "@/data/homeServicesData";
@@ -1315,6 +1317,17 @@ export const BookingModal = memo(function BookingModal({
       }
     } catch (e) {}
 
+    // Bookings need a logged-in customer account (email + password). The server confirms
+    // the login; if there is none, show the login / create-account screen first.
+    if (!MOBILE_OTP_ENABLED) {
+      const me = await fetchMyProfile().catch(() => null);
+      if (!me?.id) {
+        setShowAuthGate(true);
+        return;
+      }
+      return executePaymentAndBooking(me);
+    }
+
     // Seamlessly proceed directly to payment & booking
     return executePaymentAndBooking(currentProfile);
   };
@@ -1364,8 +1377,13 @@ export const BookingModal = memo(function BookingModal({
                   📱
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-[#002A22]">Mobile OTP Verification</h3>
-                  <p className="text-[11px] text-slate-500 font-medium">Confirm with 6-digit OTP code to {isCustomQuote ? "confirm your free inspection slot" : "proceed to payment"}</p>
+                  <h3 className="text-sm font-extrabold text-[#002A22]">
+                    {MOBILE_OTP_ENABLED ? "Mobile OTP Verification" : "Log in to continue"}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    {MOBILE_OTP_ENABLED ? "Confirm with 6-digit OTP code to " : "Log in with your email to "}
+                    {isCustomQuote ? "confirm your free inspection slot" : "proceed to payment"}
+                  </p>
                 </div>
               </div>
               <button
@@ -1377,6 +1395,22 @@ export const BookingModal = memo(function BookingModal({
               </button>
             </div>
 
+            {!MOBILE_OTP_ENABLED ? (
+              <div className="pt-4">
+                <CustomerEmailAuth
+                  variant="light"
+                  defaults={{ name: form.name, email: form.email, phone: form.phone }}
+                  submitLabel="Log In & Continue Booking"
+                  onSuccess={async (user) => {
+                    setOtpVerified(true);
+                    setShowAuthGate(false);
+                    setForm((f) => ({ ...f, name: f.name || user.name || "", phone: f.phone || user.phone || "" }));
+                    await executePaymentAndBooking(user);
+                  }}
+                />
+              </div>
+            ) : (
+            <>
             <div className="my-4 flex rounded-xl bg-slate-100 p-1 text-xs font-bold text-slate-600">
               <button
                 type="button"
@@ -1540,6 +1574,8 @@ export const BookingModal = memo(function BookingModal({
                   </button>
                 </div>
               </div>
+            )}
+            </>
             )}
           </div>
         )}

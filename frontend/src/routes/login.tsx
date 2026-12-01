@@ -19,11 +19,13 @@ import { toast } from "sonner";
 import { ADMIN_API_URL } from "@/api/admin-api";
 import { auth, isFirebaseConfigured, describeFirebaseSmsError } from "@/utils/firebase";
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from "firebase/auth";
+import { MOBILE_OTP_ENABLED } from "@/utils/features";
+import { CustomerEmailAuth } from "@/components/auth/CustomerEmailAuth";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
-      { title: "Quick OTP Login & Account | TheDeep CleanerZ" },
+      { title: "Login & Account | TheDeep CleanerZ" },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
@@ -325,22 +327,38 @@ function LoginComponent() {
         {/* Central luxury message */}
         <div className="relative z-10 max-w-md my-auto space-y-6">
           <span className="inline-block text-[9px] font-extrabold uppercase tracking-[0.3em] text-emerald-300 bg-emerald-500/15 px-3.5 py-1.5 rounded-full border border-emerald-500/30">
-            ⚡ 1-Click Instant Mobile Login
+            {MOBILE_OTP_ENABLED ? "⚡ 1-Click Instant Mobile Login" : "🔐 Secure Account Login"}
           </span>
-          <h1 className="font-display text-4xl lg:text-5xl font-black leading-[1.1] text-cream">
-            No passwords to remember. <br />
-            <span className="text-emerald-400 underline decoration-[#C89B3C] decoration-wavy decoration-2">
-              Just your Mobile Number.
-            </span>
-          </h1>
-          <p className="text-xs text-cream/80 leading-relaxed font-medium">
-            Enter your 10-digit mobile number to access your upcoming deep cleaning schedules, track live technician visits, and view invoices in one tap.
-          </p>
+          {MOBILE_OTP_ENABLED ? (
+            <>
+              <h1 className="font-display text-4xl lg:text-5xl font-black leading-[1.1] text-cream">
+                No passwords to remember. <br />
+                <span className="text-emerald-400 underline decoration-[#C89B3C] decoration-wavy decoration-2">
+                  Just your Mobile Number.
+                </span>
+              </h1>
+              <p className="text-xs text-cream/80 leading-relaxed font-medium">
+                Enter your 10-digit mobile number to access your upcoming deep cleaning schedules, track live technician visits, and view invoices in one tap.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="font-display text-4xl lg:text-5xl font-black leading-[1.1] text-cream">
+                Your cleaning, <br />
+                <span className="text-emerald-400 underline decoration-[#C89B3C] decoration-wavy decoration-2">
+                  one secure account.
+                </span>
+              </h1>
+              <p className="text-xs text-cream/80 leading-relaxed font-medium">
+                Log in with your email and password to see your upcoming deep cleaning schedules, track live technician visits, and view invoices.
+              </p>
+            </>
+          )}
 
           {/* Quality features */}
           <div className="space-y-3 pt-2">
             {[
-              "Real Carrier SMS OTP Verification",
+              MOBILE_OTP_ENABLED ? "Real Carrier SMS OTP Verification" : "Email & Password Secure Login",
               "Instant Access to Booking History & Tracking",
               "Hospital-Grade Eco Cleaners & 5-Star Staff",
             ].map((text, idx) => (
@@ -380,14 +398,18 @@ function LoginComponent() {
           <div className="mb-6">
             <h2 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-cream flex items-center gap-2.5">
               {authMode === "otp" ? (
-                otpSent ? (
+                MOBILE_OTP_ENABLED && otpSent ? (
                   <>
                     <KeyRound className="h-6 w-6 text-[#C89B3C]" />
                     Verify Mobile OTP
                   </>
                 ) : (
                   <>
-                    <Phone className="h-6 w-6 text-emerald-400" />
+                    {MOBILE_OTP_ENABLED ? (
+                      <Phone className="h-6 w-6 text-emerald-400" />
+                    ) : (
+                      <Mail className="h-6 w-6 text-emerald-400" />
+                    )}
                     Customer Log In
                   </>
                 )
@@ -400,22 +422,50 @@ function LoginComponent() {
             </h2>
             <p className="mt-1.5 text-xs font-semibold text-emerald-400/90">
               {authMode === "otp"
-                ? otpSent
-                  ? `Enter the 6-digit code sent to +91 ${phone}`
-                  : "Sign in with your mobile number & one-time SMS OTP."
+                ? !MOBILE_OTP_ENABLED
+                  ? "Log in or create an account with your email and password."
+                  : otpSent
+                    ? `Enter the 6-digit code sent to +91 ${phone}`
+                    : "Sign in with your mobile number & one-time SMS OTP."
                 : "Enter staff credentials to access technician field portal."}
             </p>
           </div>
 
-          {/* Error Banner */}
-          {error && (
+          {/* Error Banner (the email login component shows its own errors) */}
+          {error && (MOBILE_OTP_ENABLED || authMode === "staff") && (
             <div className="mb-5 rounded-2xl bg-rose-500/15 border border-rose-500/30 p-3.5 text-xs font-semibold text-rose-300 animate-fade-in text-center font-sans">
               {error}
             </div>
           )}
 
           {/* 1. CUSTOMER MOBILE OTP MODE */}
-          {authMode === "otp" && (
+          {authMode === "otp" && !MOBILE_OTP_ENABLED && (
+            <>
+              <CustomerEmailAuth
+                variant="dark"
+                onSuccess={() => {
+                  navigate({ to: "/my-bookings" });
+                }}
+              />
+
+              <div className="mt-8 pt-5 border-t border-emerald-800/40 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("staff");
+                    setError("");
+                  }}
+                  className="text-[11px] text-cream/50 hover:text-emerald-400 font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 mx-auto"
+                >
+                  <Lock className="h-3 w-3" />
+                  <span>Technician? Log in with password</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* Mobile OTP login (switched off for now - see utils/features.ts) */}
+          {authMode === "otp" && MOBILE_OTP_ENABLED && (
             <>
               {!otpSent ? (
                 // Step 1: Mobile Number & Name Input Form
@@ -651,8 +701,10 @@ function LoginComponent() {
                   }}
                   className="text-xs text-emerald-400 hover:text-emerald-300 font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 mx-auto"
                 >
-                  <Phone className="h-3.5 w-3.5" />
-                  <span>Are you a Customer? Log In with Mobile OTP</span>
+                  {MOBILE_OTP_ENABLED ? <Phone className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
+                  <span>
+                    {MOBILE_OTP_ENABLED ? "Are you a Customer? Log In with Mobile OTP" : "Are you a Customer? Log In here"}
+                  </span>
                 </button>
               </div>
             </>
@@ -662,7 +714,7 @@ function LoginComponent() {
           <div className="mt-6 pt-4 border-t border-emerald-800/30 text-center">
             <div className="flex justify-center items-center gap-1.5 text-[9px] text-cream/40 font-bold uppercase tracking-wider">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Secure 256-Bit Encrypted OTP Gateway</span>
+              <span>{MOBILE_OTP_ENABLED ? "Secure 256-Bit Encrypted OTP Gateway" : "Secure Encrypted Login"}</span>
             </div>
           </div>
         </div>

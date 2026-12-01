@@ -1,4 +1,5 @@
 import { Link, useNavigate, useLocation } from "@tanstack/react-router";
+import { clearAllSessions } from "@/utils/session";
 import { useState, useEffect, useMemo } from "react";
 import { ADMIN_API_URL } from "../api/admin-api";
 import {
@@ -161,15 +162,8 @@ export default function Header({
 
   const handleLogout = () => {
     sessionStorage.clear();
-    localStorage.removeItem("user_email");
-    localStorage.removeItem("user_role");
-    localStorage.removeItem("user_profile");
-    localStorage.removeItem("user_authenticated");
-    localStorage.removeItem("user_phone");
-    localStorage.removeItem("user_name");
-    localStorage.removeItem("user_id");
-    localStorage.removeItem("admin_authenticated");
-    localStorage.removeItem("technician_authenticated");
+    // Logs out customer, admin and technician sessions on this device (tokens included)
+    clearAllSessions();
     setUserEmail(null);
     setIsAdmin(false);
     setUserProfile(null);

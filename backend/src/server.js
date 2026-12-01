@@ -616,10 +616,16 @@ const JWT_SECRET = (() => {
   return crypto.randomBytes(48).toString("hex");
 })();
 
+// Login sessions expire after 24 hours WITHOUT use. While someone keeps using the site the
+// website calls POST /api/auth/refresh, which issues a fresh 24-hour token.
+const SESSION_IDLE_MS = 24 * 60 * 60 * 1000;
+
 function signToken(payload) {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const exp = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
-  const data = Buffer.from(JSON.stringify({ ...payload, exp })).toString("base64url");
+  const { exp: _oldExp, iat: _oldIat, ...claims } = payload || {};
+  const now = Date.now();
+  const exp = now + SESSION_IDLE_MS;
+  const data = Buffer.from(JSON.stringify({ ...claims, iat: now, exp })).toString("base64url");
   const signature = crypto.createHmac("sha256", JWT_SECRET).update(`${header}.${data}`).digest("base64url");
   return `${header}.${data}.${signature}`;
 }
@@ -673,6 +679,34 @@ function requireAuth(req, res, next) {
   return res.status(401).json({ error: "Unauthorized: Login required." });
 }
 const authenticate = requireAuth;
+
+// Sliding session: an active user exchanges a still-valid token for a fresh 24-hour one.
+// If the token has already expired (24h without use) this returns 401 and the user must log in.
+app.post("/api/auth/refresh", requireAuth, async (req, res) => {
+  try {
+    const u = req.user;
+    if (u.role === "technician") {
+      const tech = await db.getTechnicianById(u.id);
+      if (!tech || String(tech.status || "Active").toLowerCase() === "inactive") {
+        return res.status(401).json({ error: "Your staff account is no longer active. Please log in again." });
+      }
+    } else if (u.role === "admin") {
+      if (u.id !== "admin-root" && u.id !== "admin-session") {
+        const adminRow = await db.getUserById(u.id);
+        if (!adminRow || (adminRow.role !== "admin" && !isDefaultAdminEmail(adminRow.email))) {
+          return res.status(401).json({ error: "Administrator access was removed. Please log in again." });
+        }
+      }
+    } else {
+      const userRow = await db.getUserById(u.id);
+      if (!userRow) return res.status(401).json({ error: "Account not found. Please log in again." });
+    }
+    res.json({ ok: true, token: signToken(u) });
+  } catch (err) {
+    // Database hiccup: keep the current token (do not log the user out)
+    res.status(503).json({ error: "Could not refresh session right now." });
+  }
+});
 
 
 
@@ -1377,9 +1411,56 @@ function isDefaultAdminEmail(email) {
 }
 
 // ===== User Authentication Endpoints =====
+// ===== Email verification for new accounts =====
+// Step 1 of sign-up: check the details, then email a 6-digit code to prove the customer owns
+// the email address. The account is created only in step 2 (/api/auth/register) with that code.
+const signupEmailCodes = createOtpStore();
+
+app.post(
+  "/api/auth/register/send-code",
+  rateLimit("signup-code-ip", 10, 60 * 60 * 1000),
+  rateLimit("signup-code-email", 3, 10 * 60 * 1000, (req) => String(req.body?.email || "").trim().toLowerCase()),
+  async (req, res) => {
+    try {
+      const { name, phone, email } = req.body || {};
+      const cleanName = String(name || "").trim();
+      const cleanPhone = normalizeIndianPhone(phone);
+      const cleanEmail = String(email || "").trim().toLowerCase();
+      if (cleanName.length < 2 || cleanName.length > 80) {
+        return res.status(400).json({ error: "Please enter your full name." });
+      }
+      if (!isValidEmail(cleanEmail)) {
+        return res.status(400).json({ error: "Please enter a valid email address." });
+      }
+      if (!cleanPhone) {
+        return res.status(400).json({ error: "Please enter a valid 10-digit Indian mobile number." });
+      }
+      if (await db.getUserByEmail(cleanEmail)) {
+        return res.status(400).json({ error: "User with this email already registered." });
+      }
+      if (await db.getUserByPhone(cleanPhone)) {
+        return res.status(400).json({ error: "User with this phone number already registered." });
+      }
+
+      const code = signupEmailCodes.issue(cleanEmail, 10 * 60 * 1000);
+      logOtpForDev("Sign-up email", cleanEmail, code);
+      const mailRes = await require("./utils/mailer").sendSignupVerificationEmail(cleanEmail, code, cleanName);
+      if (!mailRes || !mailRes.success) {
+        return res.status(503).json({
+          error: "We could not send the verification email right now. Please try again in a few minutes.",
+        });
+      }
+      res.json({ ok: true, message: `A 6-digit verification code has been sent to ${cleanEmail}.` });
+    } catch (err) {
+      console.error("Sign-up code error:", err);
+      res.status(500).json({ error: "Could not send verification code. Please try again." });
+    }
+  },
+);
+
 app.post("/api/auth/register", rateLimit("register", 10, 60 * 60 * 1000), async (req, res) => {
   try {
-    const { name, phone, email, password, referralCode } = req.body || {};
+    const { name, phone, email, password, referralCode, emailCode } = req.body || {};
     const cleanName = String(name || "").trim();
     const cleanPhone = normalizeIndianPhone(phone);
     const cleanEmail = String(email || "").trim().toLowerCase();
@@ -1404,6 +1485,17 @@ app.post("/api/auth/register", rateLimit("register", 10, 60 * 60 * 1000), async 
     }
     if (await db.getUserByPhone(cleanPhone)) {
       return res.status(400).json({ error: "User with this phone number already registered." });
+    }
+
+    // The email must be verified with the code sent in step 1
+    if (!emailCode) {
+      return res.status(400).json({ error: "Please verify your email first. Request a verification code." });
+    }
+    const codeResult = signupEmailCodes.check(cleanEmail, emailCode);
+    if (codeResult !== "ok") {
+      return res.status(400).json({
+        error: codeResult === "wrong" ? "Incorrect verification code. Please check your email." : otpErrorMessage(codeResult),
+      });
     }
 
     const hashedPassword = bcrypt.hashSync(String(password), 10);
@@ -1817,6 +1909,17 @@ app.post("/api/auth/admin-otp/verify", rateLimit("admin-otp-verify", 20, 15 * 60
 
 const mobileOtps = createOtpStore();
 
+// Mobile OTP login is switched OFF for now (customers use email + password).
+// Set MOBILE_OTP_ENABLED=true in backend/.env to turn it back on. While off, these endpoints
+// refuse requests, so nobody can spend the SMS wallet by calling the API directly.
+const MOBILE_OTP_ENABLED = process.env.MOBILE_OTP_ENABLED === "true";
+function requireMobileOtpEnabled(req, res, next) {
+  if (MOBILE_OTP_ENABLED) return next();
+  return res.status(403).json({
+    error: "Mobile OTP login is currently unavailable. Please log in with your email and password.",
+  });
+}
+
 // Verifies a Firebase phone-auth ID token via Google's Identity Toolkit and returns the
 // verified 10-digit phone, or "" if invalid / not configured.
 // The Firebase Web API key is public (it ships in the website bundle). Prefer backend .env,
@@ -1856,6 +1959,7 @@ async function verifyFirebasePhoneToken(idToken) {
 // Send Mobile OTP Endpoint during booking checkout
 app.post(
   "/api/auth/mobile-otp/send",
+  requireMobileOtpEnabled,
   rateLimit("mobile-otp-ip", 10, 15 * 60 * 1000),
   rateLimit("mobile-otp-phone", 3, 10 * 60 * 1000, (req) => normalizeIndianPhone(req.body?.phone) || "invalid"),
   async (req, res) => {
@@ -1989,7 +2093,7 @@ app.post(
 );
 
 // Verify Mobile OTP (or a Firebase phone-auth ID token) and log the customer in
-app.post("/api/auth/mobile-otp/verify", rateLimit("mobile-otp-verify", 30, 15 * 60 * 1000), async (req, res) => {
+app.post("/api/auth/mobile-otp/verify", requireMobileOtpEnabled, rateLimit("mobile-otp-verify", 30, 15 * 60 * 1000), async (req, res) => {
   try {
     const { phone, otp, firebaseIdToken, name, email, address, landmark, city, pincode, gpsCoords, mapsLink } =
       req.body || {};
@@ -3778,7 +3882,7 @@ app.all("*", (req, res, next) => {
 // Housekeeping: purge expired OTPs, rate-limit buckets and old payment orders every 5 minutes
 // (these live in memory, so they must not grow forever), and keep SSE connections alive.
 setInterval(() => {
-  [forgotPasswordOtps, adminOtps, mobileOtps, adminRegOtps].forEach((store) => store.sweep());
+  [forgotPasswordOtps, adminOtps, mobileOtps, adminRegOtps, signupEmailCodes].forEach((store) => store.sweep());
   const now = Date.now();
   for (const [k, v] of rateBuckets) if (now > v.resetAt) rateBuckets.delete(k);
   for (const [k, v] of razorpayOrders) if (now - v.createdAt > 24 * 60 * 60 * 1000) razorpayOrders.delete(k);
