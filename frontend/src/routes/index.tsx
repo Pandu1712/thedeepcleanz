@@ -19,11 +19,8 @@ import CartDrawer from "@/components/CartDrawer";
 import { fastReverseGeocode } from "@/utils/geocoding";
 import { GUNTUR_LOCATIONS } from "@/data/homeLocationData";
 import {
-  DEFAULT_CATEGORIES,
   mergeAdminCatalog,
-  SERVICES,
   getServiceIcon,
-  CAT_STORAGE_KEY,
   type Category,
   type Service,
   type CatService,
@@ -116,7 +113,9 @@ function Index() {
   const [cartOpen, setCartOpen] = useState(false);
   const [detail, setDetail] = useState<Service | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+  const [categories, setCategories] = useState<Category[]>([]);
+  // Catalog comes only from the database: loading → ready (or error with a retry button)
+  const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [transformations, setTransformations] = useState<RecentTransformation[]>([]);
   const [toggledTrans, setToggledTrans] = useState<string[]>([]);
   const toggleTransImage = (id: string) => {
@@ -176,12 +175,8 @@ function Index() {
       return imgInterior;
     };
 
-    const cleanTitle = (raw: string = "") => {
-      return (raw || "")
-        .replace(/\s*\(Only For Flats\)/gi, "")
-        .replace(/\s*Service$/gi, "")
-        .trim();
-    };
+    // Show the title exactly as the admin typed it
+    const cleanTitle = (raw: string = "") => (raw || "").trim();
 
     // 1. Follow exact category order: 1st Full House, 2nd Customized, 3rd Commercial
     categories.forEach((cat) => {
@@ -191,9 +186,7 @@ function Index() {
             seen.add(s.id);
             const titleStr = s.title || "";
             const fallbackImg = getFallbackImage(titleStr, s.id);
-            const img: string = (s.img && s.img.startsWith("http")) || (s.image && s.image.startsWith("http"))
-              ? (s.img || s.image || fallbackImg)
-              : (s.img || s.image || fallbackImg);
+            const img: string = s.image || fallbackImg;
             list.push({
               id: s.id,
               title: cleanTitle(titleStr),
@@ -206,27 +199,10 @@ function Index() {
       }
     });
 
-    // 2. Add any remaining built-in services if not already added
-    SERVICES.forEach((s) => {
-      if (s && s.id && !seen.has(s.id)) {
-        seen.add(s.id);
-        const titleStr = s.title || "";
-        const fallbackImg = getFallbackImage(titleStr, s.id);
-        const img: string = s.img || fallbackImg || imgInterior;
-        list.push({
-          id: s.id,
-          title: cleanTitle(titleStr),
-          subtext: isCommercialService(s) ? "Free On-Site Quote" : `Starts ₹${s.price}`,
-          image: img,
-          action: () => navigate({ to: "/service-detail", search: { id: s.id } }),
-        });
-      }
-    });
-
     return list;
   }, [categories, navigate]);
 
-  const [selectedCat, setSelectedCat] = useState<string>(DEFAULT_CATEGORIES[0].id);
+  const [selectedCat, setSelectedCat] = useState<string>("");
   const [selectedSubCat, setSelectedSubCat] = useState<string | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -569,15 +545,8 @@ function Index() {
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(CAT_STORAGE_KEY);
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0 && parsed.some((c: any) => Array.isArray(c.services) && c.services.length > 0)) {
-            setCategories(parsed);
-          }
-        } catch {}
-      }
+      // Old builds cached the catalog in the browser — remove that stale copy
+      localStorage.removeItem("thedeepcleanerz_categories_v1");
       const f = localStorage.getItem("thedeepcleanerz_favs_v1");
       if (f) setFavs(JSON.parse(f));
       const c = localStorage.getItem("thedeepcleanerz_cart_v1");
@@ -706,8 +675,7 @@ function Index() {
     };
   }, []);
 
-  // Sync categories + services live from the admin API. Falls back silently to
-  // the localStorage / DEFAULT_CATEGORIES copy if the admin server is offline.
+  // Sync categories + services live from the database (admin edits show up instantly).
   useEffect(() => {
     let ctrl: AbortController | null = null;
 
@@ -723,15 +691,12 @@ function Index() {
           } else {
             setSelectedCat("");
           }
-          try {
-            localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(merged));
-          } catch {
-            /* ignore */
-          }
+          setCatalogStatus("ready");
         })
         .catch((err) => {
           if ((err as { name?: string })?.name !== "AbortError") {
             console.warn("Admin API unreachable:", err);
+            setCatalogStatus((prev) => (prev === "ready" ? "ready" : "error"));
           }
         });
 
@@ -742,10 +707,12 @@ function Index() {
 
     syncCatalog();
     window.addEventListener("catalog-updated", syncCatalog);
+    window.addEventListener("catalog-retry", syncCatalog);
 
     return () => {
       if (ctrl) ctrl.abort();
       window.removeEventListener("catalog-updated", syncCatalog);
+      window.removeEventListener("catalog-retry", syncCatalog);
     };
   }, []);
 
@@ -780,16 +747,6 @@ function Index() {
       });
     return () => ctrl.abort();
   }, []);
-
-  const saveCategories = (next: Category[]) => {
-    setCategories(next);
-    try {
-      localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
-    toast.success("Categories saved");
-  };
 
   const activeCategory = categories.find((c) => c.id === selectedCat) ?? categories[0];
   const parentCat = categories.find((c) => c.id === selectedCat) ?? categories[0];
@@ -902,40 +859,8 @@ function Index() {
         };
       });
     }
-    return [
-      {
-        n: "Priya Sharma",
-        c: "P",
-        q: "The team cleaned my entire house perfectly. Outstanding hotel-grade results.",
-        rating: 5,
-        color: "from-rose-400 to-rose-600",
-        serviceTitle: "Full House Deep Clean",
-      },
-      {
-        n: "Ramesh Kumar",
-        c: "R",
-        q: "Kitchen degreasing and sofa cleaning service exceeded expectations.",
-        rating: 4,
-        color: "from-amber-400 to-amber-600",
-        serviceTitle: "Kitchen Degreasing",
-      },
-      {
-        n: "Anjali Verma",
-        c: "A",
-        q: "Professional staff, punctual execution, and seamless online booking.",
-        rating: 5,
-        color: "from-emerald-400 to-emerald-600",
-        serviceTitle: "Bathroom Sanitisation",
-      },
-      {
-        n: "Rahul Gupta",
-        c: "R",
-        q: "Office post-interior cleaning was excellent and finished ahead of schedule.",
-        rating: 3,
-        color: "from-sky-400 to-sky-600",
-        serviceTitle: "Office Deep Cleaning",
-      },
-    ];
+    // Only real reviews from the database — never made-up testimonials
+    return [];
   }, [liveReviews, allServices]);
 
   const sortedReviews = useMemo(() => {
@@ -1061,6 +986,11 @@ function Index() {
         setSelectedCat={setSelectedCat}
         activeSubCategory={selectedSubCat}
         setActiveSubCategory={setSelectedSubCat}
+        status={catalogStatus}
+        onRetry={() => {
+          setCatalogStatus("loading");
+          window.dispatchEvent(new Event("catalog-retry"));
+        }}
       />
 
       {/* SERVICES SHELF CAROUSEL */}
@@ -1080,7 +1010,10 @@ function Index() {
       <HomeContactFaqSection />
 
       {/* FOOTER */}
-      <HomeFooter onOpenLocation={() => setLocationModalOpen(true)} />
+      <HomeFooter
+        onOpenLocation={() => setLocationModalOpen(true)}
+        coreServices={categories.filter((c) => !c.parentId).map((c) => ({ id: c.id, title: c.title }))}
+      />
 
       {/* SERVICE DETAILS MODAL */}
       {detail && (

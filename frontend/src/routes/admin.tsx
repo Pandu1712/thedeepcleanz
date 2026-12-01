@@ -73,6 +73,7 @@ import {
   ImageIcon,
   IndianRupee,
   ClipboardList,
+  CornerDownRight,
 } from "lucide-react";
 
 import {
@@ -801,12 +802,10 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [catSearch, setCatSearch] = useState("");
   const [svcSearch, setSvcSearch] = useState("");
-  const [collapsedSvcCats, setCollapsedSvcCats] = useState<string[]>([]);
   const [svcIncEditIdx, setSvcIncEditIdx] = useState<number | null>(null);
   const [svcIncEditVal, setSvcIncEditVal] = useState("");
   const [showPlanForm, setShowPlanForm] = useState(false);
   const [customizedSearch, setCustomizedSearch] = useState("");
-  const [collapsedCats, setCollapsedCats] = useState<string[]>([]);
 
   // Customized Clean states
   const [activeCustomizedId, setActiveCustomizedId] = useState("");
@@ -1117,7 +1116,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
           setActiveCategoryId(matchCat.id);
         } else if (!isDraft(currentCatId)) {
           // nothing selected, or the selected category was deleted (e.g. in another tab)
-          selectCategory(catalog.categories[0]);
+          selectCategory(catalog.categories[0], catalog.categories);
         }
       }
 
@@ -1731,6 +1730,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     setCustomizedPlans([]);
     setCustomizedPaymentType("full");
     setActiveTab("customized");
+    scrollToId("cz-editor");
   };
 
   const handleSaveCustomized = async (e?: React.MouseEvent) => {
@@ -1794,7 +1794,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  const selectCategory = (c: AdminCategory) => {
+  const selectCategory = (c: AdminCategory, list: AdminCategory[] = categories) => {
     setActiveCategoryId(c.id);
     setCatTitle(c.title);
     
@@ -1815,9 +1815,13 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     setCatTagline(taglineVal);
     setCatEmoji(c.emoji || "✨");
     setCatImage(imageVal);
-    setCatParentId(c.parentId || "");
+    // A category whose parent no longer exists (parent deleted by older code) is shown in the
+    // list as a main category, so edit it as one too; saving cleans up the dangling parentId.
+    const parentExists = !!c.parentId && list.some((p) => p.id === c.parentId);
+    setCatParentId(parentExists ? c.parentId || "" : "");
     setCatIncList(c.includes || []);
-    setCategorySubTab(c.parentId ? "sub" : "main");
+    setEditingCatIncIdx(null);
+    setCategorySubTab(parentExists ? "sub" : "main");
     const isQuote = c.paymentType === "custom_quote" || (c as any).payment_type === "custom_quote" || c.paymentType === "quote";
     setCatPricingMode(isQuote ? "custom_quote" : "fixed");
     setImageInputMode("url");
@@ -1934,7 +1938,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
           setServices((prev) =>
             prev.map((s) =>
               allTargetCatIds.includes(s.categoryId)
-                ? { ...s, paymentType: "custom_quote", price: 0 }
+                ? { ...s, paymentType: "custom_quote" }
                 : s
             )
           );
@@ -2147,6 +2151,10 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     }
   };
 
+  // Lists are full-width with the edit form below them: bring the form into view after a click.
+  const scrollToId = (id: string) =>
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+
   // Opens a blank editor. No parentId = new MAIN category; parentId = new SUB-category inside it.
   // (Previously "+ Main" silently created a sub-category if a sub-category was selected last.)
   const startNewCategory = (parentId?: string) => {
@@ -2165,8 +2173,8 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     setImageInputMode("url");
     setCategorySubTab(parentId ? "sub" : "main");
     setCatParentId(parentId || "");
-    if (parentId) setCollapsedCats((prev) => prev.filter((id) => id !== parentId));
     setActiveTab("categories");
+    scrollToId("cat-editor");
   };
 
   const cancelCategoryEdit = () => {
@@ -2212,7 +2220,9 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     }
 
     const effectivePaymentType = svcPricingMode === "custom_quote" ? "custom_quote" : (svcPaymentType === "custom_quote" ? "full" : svcPaymentType);
-    const effectivePrice = svcPricingMode === "custom_quote" ? 0 : svcPrice;
+    // Keep the price stored even in quote mode (customers never see it); switching back to
+    // a fixed price then restores it instead of ₹0.
+    const effectivePrice = svcPrice;
 
     const payload = {
       categoryId: svcCatId,
@@ -2298,6 +2308,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     setSvcPrecautions([]);
     setSvcImageInputMode("url");
     setActiveTab("services");
+    scrollToId("svc-editor");
   };
 
   // CRUD Handler - Booking
@@ -3853,7 +3864,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
               "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
             // Plain helper (not a component) so inputs inside don't remount and lose focus.
             const section = (num: number, title: string, hint: string, body: React.ReactNode) => (
-              <section className="grid gap-4 2xl:grid-cols-[210px_1fr] 2xl:gap-8">
+              <section className="grid gap-4 lg:grid-cols-[230px_1fr] lg:gap-10">
                 <div className="flex items-start gap-3">
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
                     {num}
@@ -3874,188 +3885,180 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
             };
 
             return (
-              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[330px_1fr] 2xl:grid-cols-[360px_1fr]">
-                {/* ───────── LEFT: catalog tree ───────── */}
-                <div className="h-fit overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-0">
-                  <div className="space-y-3.5 border-b border-slate-100 p-5">
+              <div className="space-y-6">
+                {/* ───────── TOP: full-width catalog list ───────── */}
+                <div id="cat-list" className="scroll-mt-4 rounded-3xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-col gap-4 border-b border-slate-100 p-5 md:flex-row md:items-center md:justify-between md:px-7">
                     <div>
-                      <h3 className="text-base font-black text-[#002a22]">Your catalog</h3>
+                      <h3 className="text-lg font-black text-[#002a22]">Your catalog</h3>
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
-                        {mainCats.length} main · {categories.length - mainCats.length} sub-categories · {services.length} services
+                        {mainCats.length} main categories · {categories.length - mainCats.length} sub-categories · {services.length} services
                       </p>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => startNewCategory()}
-                      className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-4 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
-                    >
-                      <Plus className="h-4 w-4 text-[#cb9f5a]" /> New main category
-                    </button>
-
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                      <input
-                        value={catSearch}
-                        onChange={(e) => setCatSearch(e.target.value)}
-                        placeholder="Search categories…"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
-                      />
-                      {catSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setCatSearch("")}
-                          className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          aria-label="Clear search"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* How the structure works */}
-                    <div className="flex items-center gap-1.5 rounded-xl bg-[#faf8f5] px-3 py-2 text-[11px] font-semibold text-slate-600">
-                      <Folder className="h-3.5 w-3.5 shrink-0 text-[#cb9f5a]" /> Main
-                      <ChevronRight className="h-3 w-3 text-slate-300" />
-                      <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#cb9f5a]" /> Sub-category
-                      <ChevronRight className="h-3 w-3 text-slate-300" />
-                      <Wrench className="h-3.5 w-3.5 shrink-0 text-[#cb9f5a]" /> Services
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                      <div className="relative sm:w-72">
+                        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          value={catSearch}
+                          onChange={(e) => setCatSearch(e.target.value)}
+                          placeholder="Search categories…"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
+                        />
+                        {catSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setCatSearch("")}
+                            className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            aria-label="Clear search"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => startNewCategory()}
+                        className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
+                      >
+                        <Plus className="h-4 w-4 text-[#cb9f5a]" /> New main category
+                      </button>
                     </div>
                   </div>
 
-                  <div className="max-h-[calc(100vh-330px)] min-h-[200px] space-y-2 overflow-y-auto p-3">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-slate-100 bg-[#faf8f5] px-5 py-2.5 text-xs font-semibold text-slate-600 md:px-7">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Folder className="h-3.5 w-3.5 text-[#cb9f5a]" /> Main category = a section on the website
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <FolderOpen className="h-3.5 w-3.5 text-[#cb9f5a]" /> Sub-category = an option inside it
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Wrench className="h-3.5 w-3.5 text-[#cb9f5a]" /> Services are added in the Services tab
+                    </span>
+                  </div>
+
+                  <div className="columns-1 gap-4 p-4 md:p-6 lg:columns-2 2xl:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid">
                     {visibleMains.map((parent) => {
                       const subs = subsOf(parent.id);
                       const visibleSubs = q ? subs.filter((s) => matches(s) || matches(parent)) : subs;
-                      const isOpen = !!q || !collapsedCats.includes(parent.id);
                       const isParentActive = activeCategoryId === parent.id;
                       const creatingHere = isNewCat && isSubCat && catParentId === parent.id;
                       const svcTotal = totalSvcOfMain(parent.id);
+                      const editBtn = (c: AdminCategory, active: boolean) => (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectCategory(c);
+                            scrollToId("cat-editor");
+                          }}
+                          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all ${
+                            active ? "bg-[#cb9f5a] text-[#002a22]" : "border border-slate-200 bg-white text-slate-600 hover:border-[#cb9f5a] hover:text-[#002a22]"
+                          }`}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" /> {active ? "Editing" : "Edit"}
+                        </button>
+                      );
 
                       return (
                         <div
                           key={parent.id}
-                          className={`rounded-2xl border transition-all ${
-                            isParentActive || creatingHere ? "border-[#cb9f5a]/60 bg-[#faf8f5]" : "border-slate-100 bg-white"
+                          className={`flex flex-col overflow-hidden rounded-2xl border-2 transition-all ${
+                            isParentActive || creatingHere ? "border-[#cb9f5a] shadow-md" : "border-slate-100 hover:border-slate-200"
                           }`}
                         >
-                          <div className="flex items-center gap-1 p-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCollapsedCats((prev) =>
-                                  prev.includes(parent.id) ? prev.filter((id) => id !== parent.id) : [...prev, parent.id],
-                                )
-                              }
-                              className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-                              aria-label={isOpen ? "Collapse" : "Expand"}
-                              title={isOpen ? "Hide sub-categories" : "Show sub-categories"}
-                            >
-                              <ChevronDown className={`h-4 w-4 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => selectCategory(parent)}
-                              className={`flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-all ${
-                                isParentActive ? "bg-[#002a22] text-white shadow-sm" : "text-slate-800 hover:bg-slate-50"
-                              }`}
-                            >
-                              <span className="text-xl leading-none">{parent.emoji || "✨"}</span>
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-sm font-bold">{parent.title}</span>
-                                <span className={`block text-[11px] font-medium ${isParentActive ? "text-white/60" : "text-slate-400"}`}>
-                                  {subs.length} sub · {svcTotal} service{svcTotal === 1 ? "" : "s"}
-                                </span>
-                              </span>
-                              {isQuoteCat(parent) && (
-                                <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                  Quote
-                                </span>
-                              )}
-                            </button>
+                          {/* Main category header */}
+                          <div className={`flex items-center gap-3 px-4 py-3.5 ${isParentActive ? "bg-[#002a22] text-white" : "bg-[#faf8f5]"}`}>
+                            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-2xl shadow-xs">{parent.emoji || "✨"}</span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <p className="truncate text-[15px] font-black" title={parent.title}>
+                                  {parent.title}
+                                </p>
+                                {isQuoteCat(parent) && (
+                                  <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Quote</span>
+                                )}
+                              </div>
+                              <p className={`text-xs font-medium ${isParentActive ? "text-white/60" : "text-slate-500"}`}>
+                                Main · {subs.length} sub · {svcTotal} service{svcTotal === 1 ? "" : "s"}
+                              </p>
+                            </div>
+                            {editBtn(parent, isParentActive)}
                           </div>
 
-                          {isOpen && (
-                            <div className="ml-[22px] space-y-1 border-l-2 border-slate-100 pb-2.5 pl-3 pr-2">
-                              {visibleSubs.map((sub) => {
-                                const isSubActive = activeCategoryId === sub.id;
-                                const count = svcCountOf(sub.id);
-                                return (
-                                  <button
-                                    key={sub.id}
-                                    type="button"
-                                    onClick={() => selectCategory(sub)}
-                                    className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all ${
-                                      isSubActive ? "bg-[#002a22] text-white shadow-sm" : "text-slate-700 hover:bg-white hover:shadow-xs"
-                                    }`}
-                                  >
-                                    <span className="text-base leading-none">{sub.emoji || "✨"}</span>
-                                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{sub.title}</span>
-                                    {isQuoteCat(sub) && (
-                                      <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
-                                        Quote
-                                      </span>
-                                    )}
-                                    <span
-                                      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                                        isSubActive ? "bg-white/15 text-white" : "bg-slate-100 text-slate-500"
-                                      }`}
-                                      title={`${count} service${count === 1 ? "" : "s"}`}
-                                    >
-                                      {count}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-
-                              {creatingHere && (
-                                <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-[#cb9f5a] bg-white px-3 py-2 text-[13px] font-semibold text-[#9a7432]">
-                                  <span className="text-base leading-none">{catEmoji}</span>
-                                  <span className="truncate">{catTitle.trim() || "New sub-category…"}</span>
-                                </div>
-                              )}
-
-                              {subs.length === 0 && !creatingHere && (
-                                <p className="px-3 py-1 text-[11px] italic text-slate-400">No sub-categories yet</p>
-                              )}
-
-                              {!q && (
-                                <button
-                                  type="button"
-                                  onClick={() => startNewCategory(parent.id)}
-                                  className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-[12px] font-bold text-[#9a7432] transition-all hover:bg-[#cb9f5a]/10"
+                          {/* Sub-categories */}
+                          <div className="flex-1 divide-y divide-slate-100 bg-white">
+                            {visibleSubs.map((sub) => {
+                              const isSubActive = activeCategoryId === sub.id;
+                              const count = svcCountOf(sub.id);
+                              return (
+                                <div
+                                  key={sub.id}
+                                  className={`flex items-center gap-3 py-2.5 pl-6 pr-4 ${isSubActive ? "bg-[#cb9f5a]/15" : ""}`}
                                 >
-                                  <Plus className="h-3.5 w-3.5" /> Add sub-category
-                                </button>
-                              )}
-                            </div>
+                                  <CornerDownRight className="h-4 w-4 shrink-0 text-slate-300" />
+                                  <span className="text-lg leading-none">{sub.emoji || "✨"}</span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-sm font-semibold text-slate-800" title={sub.title}>
+                                      {sub.title}
+                                    </p>
+                                    <p className="text-[11px] text-slate-400">
+                                      {count} service{count === 1 ? "" : "s"}
+                                    </p>
+                                  </div>
+                                  {isQuoteCat(sub) && (
+                                    <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Quote</span>
+                                  )}
+                                  {editBtn(sub, isSubActive)}
+                                </div>
+                              );
+                            })}
+                            {creatingHere && (
+                              <div className="flex items-center gap-3 bg-[#faf8f5] py-2.5 pl-6 pr-4 text-sm font-semibold text-[#9a7432]">
+                                <CornerDownRight className="h-4 w-4 shrink-0" />
+                                <span className="text-lg leading-none">{catEmoji}</span>
+                                <span className="truncate">{catTitle.trim() || "New sub-category (editing below)…"}</span>
+                              </div>
+                            )}
+                            {subs.length === 0 && !creatingHere && (
+                              <p className="py-3 pl-6 pr-4 text-xs italic text-slate-400">No sub-categories</p>
+                            )}
+                          </div>
+
+                          {!q && (
+                            <button
+                              type="button"
+                              onClick={() => startNewCategory(parent.id)}
+                              className="flex w-full cursor-pointer items-center justify-center gap-1.5 border-t border-dashed border-slate-200 bg-white py-2.5 text-xs font-bold text-[#9a7432] transition-all hover:bg-[#cb9f5a]/10"
+                            >
+                              <Plus className="h-3.5 w-3.5" /> Add sub-category
+                            </button>
                           )}
                         </div>
                       );
                     })}
 
                     {isNewCat && !isSubCat && (
-                      <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[#cb9f5a] bg-[#faf8f5] px-4 py-3 text-sm font-bold text-[#9a7432]">
-                        <span className="text-xl leading-none">{catEmoji}</span>
-                        <span className="truncate">{catTitle.trim() || "New main category…"}</span>
+                      <div className="flex min-h-[120px] items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#cb9f5a] bg-[#faf8f5] px-4 py-3 text-sm font-bold text-[#9a7432]">
+                        <span className="text-2xl leading-none">{catEmoji}</span>
+                        <span className="truncate">{catTitle.trim() || "New main category (editing below)…"}</span>
                       </div>
-                    )}
-
-                    {categories.length === 0 && !isNewCat && (
-                      <div className="px-4 py-10 text-center">
-                        <Folder className="mx-auto h-8 w-8 text-slate-300" />
-                        <p className="mt-2 text-sm font-semibold text-slate-500">No categories yet</p>
-                        <p className="text-xs text-slate-400">Click “New main category” to start.</p>
-                      </div>
-                    )}
-                    {categories.length > 0 && q && visibleMains.length === 0 && (
-                      <p className="px-4 py-8 text-center text-sm text-slate-400">No category matches “{catSearch}”.</p>
                     )}
                   </div>
+
+                  {categories.length === 0 && !isNewCat && (
+                    <div className="px-4 pb-10 text-center">
+                      <Folder className="mx-auto h-8 w-8 text-slate-300" />
+                      <p className="mt-2 text-sm font-semibold text-slate-500">No categories yet</p>
+                      <p className="text-xs text-slate-400">Click “New main category” to start.</p>
+                    </div>
+                  )}
+                  {categories.length > 0 && q && visibleMains.length === 0 && (
+                    <p className="px-4 pb-8 text-center text-sm text-slate-400">No category matches “{catSearch}”.</p>
+                  )}
                 </div>
 
-                {/* ───────── RIGHT: editor ───────── */}
-                <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
+                {/* ───────── BELOW: edit form ───────── */}
+                <div id="cat-editor" className="scroll-mt-4 overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
                   {activeCategoryId ? (
                     <>
                       {/* Header */}
@@ -4583,7 +4586,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
               "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
             // Plain helpers (not components) so inputs inside them keep focus while typing.
             const section = (num: number, title: string, hint: string, body: React.ReactNode, extra?: React.ReactNode) => (
-              <section className="grid gap-4 2xl:grid-cols-[210px_1fr] 2xl:gap-8">
+              <section className="grid gap-4 lg:grid-cols-[230px_1fr] lg:gap-10">
                 <div className="flex items-start gap-3">
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
                     {num}
@@ -4604,33 +4607,6 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
               ) : (
                 <span className={`shrink-0 text-[12px] font-bold ${active ? "text-[#cb9f5a]" : "text-slate-500"}`}>₹{Number(s.price || 0).toLocaleString("en-IN")}</span>
               );
-            const svcRow = (s: any) => {
-              const active = activeServiceId === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => selectService(s)}
-                  className={`flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left transition-all ${
-                    active ? "bg-[#002a22] text-white shadow-sm" : "text-slate-700 hover:bg-white hover:shadow-xs"
-                  }`}
-                >
-                  <Wrench className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#cb9f5a]" : "text-slate-300"}`} />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{s.title}</span>
-                  {priceTag(s, active)}
-                </button>
-              );
-            };
-            const addHereBtn = (catId: string, label: string) =>
-              !q && (
-                <button
-                  type="button"
-                  onClick={() => addServiceToCategory(catId)}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-1.5 text-left text-[12px] font-bold text-[#9a7432] transition-all hover:bg-[#cb9f5a]/10"
-                >
-                  <Plus className="h-3.5 w-3.5" /> {label}
-                </button>
-              );
             const addIncPoint = () => {
               if (svcIncludes.trim()) {
                 setSvcIncList((prev) => [...prev, svcIncludes.trim()]);
@@ -4639,45 +4615,47 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
             };
 
             return (
-              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[330px_1fr] 2xl:grid-cols-[360px_1fr]">
-                {/* ───────── LEFT: services by category ───────── */}
-                <div className="h-fit overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-0">
-                  <div className="space-y-3.5 border-b border-slate-100 p-5">
+              <div className="space-y-6">
+                {/* ───────── TOP: full-width services list ───────── */}
+                <div id="svc-list" className="scroll-mt-4 rounded-3xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-col gap-4 border-b border-slate-100 p-5 md:flex-row md:items-center md:justify-between md:px-7">
                     <div>
-                      <h3 className="text-base font-black text-[#002a22]">Your services</h3>
+                      <h3 className="text-lg font-black text-[#002a22]">Your services</h3>
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
-                        {services.length} services · {services.filter(isQuoteSvc).length} on custom quote
+                        {services.length} services · {services.filter(isQuoteSvc).length} on custom quote · grouped by category
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={triggerAddService}
-                      className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-4 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
-                    >
-                      <Plus className="h-4 w-4 text-[#cb9f5a]" /> New service
-                    </button>
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                      <input
-                        value={svcSearch}
-                        onChange={(e) => setSvcSearch(e.target.value)}
-                        placeholder="Search services…"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
-                      />
-                      {svcSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setSvcSearch("")}
-                          className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          aria-label="Clear search"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                      <div className="relative sm:w-72">
+                        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          value={svcSearch}
+                          onChange={(e) => setSvcSearch(e.target.value)}
+                          placeholder="Search services…"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
+                        />
+                        {svcSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setSvcSearch("")}
+                            className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            aria-label="Clear search"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={triggerAddService}
+                        className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
+                      >
+                        <Plus className="h-4 w-4 text-[#cb9f5a]" /> New service
+                      </button>
                     </div>
                   </div>
 
-                  <div className="max-h-[calc(100vh-300px)] min-h-[200px] space-y-2 overflow-y-auto p-3">
+                  <div className="columns-1 gap-4 p-4 md:p-6 lg:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
                     {mainCats.map((parent) => {
                       const subs = subsOf(parent.id);
                       const direct = svcsOf(parent.id).filter(svcMatches);
@@ -4686,83 +4664,133 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                         .filter((b) => !q || b.list.length > 0);
                       const total = svcsOf(parent.id).length + subs.reduce((n, s) => n + svcsOf(s.id).length, 0);
                       if (q && direct.length === 0 && subBlocks.length === 0) return null;
-                      const isOpen = !!q || !collapsedSvcCats.includes(parent.id);
-                      const containsActive = activeServiceId && (svcCatId === parent.id || subs.some((s) => s.id === svcCatId));
+                      const containsActive = !!activeServiceId && (svcCatId === parent.id || subs.some((s) => s.id === svcCatId));
+                      const row = (s: any) => {
+                        const active = activeServiceId === s.id;
+                        const plansN = (s.plans || []).length;
+                        return (
+                          <div key={s.id} className={`flex items-center gap-3 py-2.5 pl-6 pr-4 ${active ? "bg-[#cb9f5a]/15" : ""}`}>
+                            <Wrench className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-semibold text-slate-800" title={s.title}>
+                                {s.title}
+                              </p>
+                              <p className="text-[11px] text-slate-400">
+                                {plansN > 0 ? `${plansN} plan${plansN === 1 ? "" : "s"}` : "No plans"}
+                              </p>
+                            </div>
+                            {priceTag(s, false)}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                selectService(s);
+                                scrollToId("svc-editor");
+                              }}
+                              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all ${
+                                active ? "bg-[#cb9f5a] text-[#002a22]" : "border border-slate-200 bg-white text-slate-600 hover:border-[#cb9f5a] hover:text-[#002a22]"
+                              }`}
+                            >
+                              <Edit3 className="h-3.5 w-3.5" /> {active ? "Editing" : "Edit"}
+                            </button>
+                          </div>
+                        );
+                      };
+                      const addBtn = (catId: string, label: string) =>
+                        !q && (
+                          <button
+                            type="button"
+                            onClick={() => addServiceToCategory(catId)}
+                            className="flex w-full cursor-pointer items-center gap-1.5 py-2 pl-6 pr-4 text-left text-xs font-bold text-[#9a7432] transition-all hover:bg-[#cb9f5a]/10"
+                          >
+                            <Plus className="h-3.5 w-3.5" /> {label}
+                          </button>
+                        );
 
                       return (
                         <div
                           key={parent.id}
-                          className={`rounded-2xl border transition-all ${containsActive ? "border-[#cb9f5a]/60 bg-[#faf8f5]" : "border-slate-100 bg-white"}`}
+                          className={`overflow-hidden rounded-2xl border-2 transition-all ${containsActive ? "border-[#cb9f5a] shadow-md" : "border-slate-100"}`}
                         >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCollapsedSvcCats((prev) =>
-                                prev.includes(parent.id) ? prev.filter((id) => id !== parent.id) : [...prev, parent.id],
-                              )
-                            }
-                            className="flex w-full cursor-pointer items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left hover:bg-slate-50/60"
-                          >
-                            <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
-                            <span className="text-lg leading-none">{parent.emoji || "📁"}</span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-bold text-slate-800">{parent.title}</span>
-                              <span className="block text-[11px] font-medium text-slate-400">
+                          <div className="flex items-center gap-3 bg-[#faf8f5] px-4 py-3.5">
+                            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-2xl shadow-xs">{parent.emoji || "📁"}</span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[15px] font-black text-[#002a22]" title={parent.title}>
+                                {parent.title}
+                              </p>
+                              <p className="text-xs font-medium text-slate-500">
                                 {total} service{total === 1 ? "" : "s"}
-                              </span>
-                            </span>
-                          </button>
-
-                          {isOpen && (
-                            <div className="space-y-1 px-2 pb-2.5">
-                              {direct.map(svcRow)}
-                              {subBlocks.map(({ sub, list }) => (
-                                <div key={sub.id} className="ml-2 border-l-2 border-slate-100 pl-2.5">
-                                  <div className="flex items-center gap-1.5 px-1 pb-1 pt-2 text-[11px] font-bold text-slate-500">
-                                    <FolderOpen className="h-3.5 w-3.5 text-[#cb9f5a]" />
-                                    <span className="truncate">
-                                      {sub.emoji} {sub.title}
-                                    </span>
-                                  </div>
-                                  {list.map(svcRow)}
-                                  {list.length === 0 && <p className="px-3 py-1 text-[11px] italic text-slate-400">No services yet</p>}
-                                  {addHereBtn(sub.id, "Add service")}
-                                </div>
-                              ))}
-                              {subs.length === 0 && direct.length === 0 && (
-                                <p className="px-3 py-1 text-[11px] italic text-slate-400">No services yet</p>
-                              )}
-                              {subs.length === 0 && addHereBtn(parent.id, "Add service")}
+                                {subs.length ? ` in ${subs.length} sub-categor${subs.length === 1 ? "y" : "ies"}` : ""}
+                              </p>
                             </div>
-                          )}
+                          </div>
+
+                          <div className="divide-y divide-slate-100 bg-white">
+                            {(direct.length > 0 || subs.length === 0) && (
+                              <div>
+                                {direct.map(row)}
+                                {direct.length === 0 && <p className="py-3 pl-6 pr-4 text-xs italic text-slate-400">No services yet</p>}
+                                {addBtn(parent.id, subs.length ? `Add service directly in ${parent.title}` : "Add service")}
+                              </div>
+                            )}
+                            {subBlocks.map(({ sub, list }) => (
+                              <div key={sub.id}>
+                                <div className="flex items-center gap-2 bg-slate-50/70 px-4 py-2 text-xs font-bold text-slate-600">
+                                  <FolderOpen className="h-3.5 w-3.5 text-[#cb9f5a]" />
+                                  <span className="truncate">
+                                    {sub.emoji} {sub.title}
+                                  </span>
+                                  <span className="ml-auto shrink-0 font-semibold text-slate-400">{svcsOf(sub.id).length}</span>
+                                </div>
+                                {list.map(row)}
+                                {list.length === 0 && <p className="py-2.5 pl-6 pr-4 text-xs italic text-slate-400">No services yet</p>}
+                                {addBtn(sub.id, "Add service")}
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       );
                     })}
 
                     {uncategorized.filter(svcMatches).length > 0 && (
-                      <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-2">
-                        <div className="flex items-center gap-2 px-2 py-1.5 text-xs font-bold text-rose-700">
-                          <AlertTriangle className="h-3.5 w-3.5" /> No category (hidden from customers)
+                      <div className="overflow-hidden rounded-2xl border-2 border-rose-200">
+                        <div className="flex items-center gap-2 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
+                          <AlertTriangle className="h-4 w-4" /> No category — hidden from customers
                         </div>
-                        {uncategorized.filter(svcMatches).map(svcRow)}
+                        <div className="divide-y divide-slate-100 bg-white">
+                          {uncategorized.filter(svcMatches).map((s) => (
+                            <div key={s.id} className="flex items-center gap-3 py-2.5 pl-6 pr-4">
+                              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">{s.title}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  selectService(s);
+                                  scrollToId("svc-editor");
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-[#cb9f5a]"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" /> Edit
+                              </button>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    )}
-
-                    {services.length === 0 && categories.length === 0 && (
-                      <div className="px-4 py-10 text-center">
-                        <Wrench className="mx-auto h-8 w-8 text-slate-300" />
-                        <p className="mt-2 text-sm font-semibold text-slate-500">No services yet</p>
-                        <p className="text-xs text-slate-400">Create a category first, then add services.</p>
-                      </div>
-                    )}
-                    {q && services.filter(svcMatches).length === 0 && (
-                      <p className="px-4 py-8 text-center text-sm text-slate-400">No service matches “{svcSearch}”.</p>
                     )}
                   </div>
+
+                  {services.length === 0 && categories.length === 0 && (
+                    <div className="px-4 pb-10 text-center">
+                      <Wrench className="mx-auto h-8 w-8 text-slate-300" />
+                      <p className="mt-2 text-sm font-semibold text-slate-500">No services yet</p>
+                      <p className="text-xs text-slate-400">Create a category first, then add services.</p>
+                    </div>
+                  )}
+                  {q && services.filter(svcMatches).length === 0 && (
+                    <p className="px-4 pb-8 text-center text-sm text-slate-400">No service matches “{svcSearch}”.</p>
+                  )}
                 </div>
 
-                {/* ───────── RIGHT: service editor ───────── */}
-                <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
+                {/* ───────── BELOW: edit form ───────── */}
+                <div id="svc-editor" className="scroll-mt-4 overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
                   {activeServiceId ? (
                     <>
                       <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-6 py-5 md:px-8">
@@ -4901,7 +4929,6 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                     onClick={() => {
                                       setSvcPricingMode(opt.value);
                                       if (opt.value === "custom_quote") {
-                                        setSvcPrice(0);
                                         setSvcPaymentType("custom_quote");
                                       } else if (svcPaymentType === "custom_quote") {
                                         setSvcPaymentType("full");
@@ -5387,7 +5414,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
             const inputCls =
               "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
             const section = (num: number, title: string, hint: string, body: React.ReactNode) => (
-              <section className="grid gap-4 2xl:grid-cols-[210px_1fr] 2xl:gap-8">
+              <section className="grid gap-4 lg:grid-cols-[230px_1fr] lg:gap-10">
                 <div className="flex items-start gap-3">
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
                     {num}
@@ -5430,45 +5457,47 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
             };
 
             return (
-              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[330px_1fr] 2xl:grid-cols-[360px_1fr]">
-                {/* ───────── LEFT: item list ───────── */}
-                <div className="h-fit overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-0">
-                  <div className="space-y-3.5 border-b border-slate-100 p-5">
+              <div className="space-y-6">
+                {/* ───────── TOP: full-width item list ───────── */}
+                <div id="cz-list" className="scroll-mt-4 rounded-3xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-col gap-4 border-b border-slate-100 p-5 md:flex-row md:items-center md:justify-between md:px-7">
                     <div>
-                      <h3 className="text-base font-black text-[#002a22]">Customized clean items</h3>
+                      <h3 className="text-lg font-black text-[#002a22]">Customized clean items</h3>
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
-                        {customizedServices.length} items customers can pick & combine
+                        {customizedServices.length} items customers can pick & combine into one booking
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={triggerAddCustomized}
-                      className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-4 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
-                    >
-                      <Plus className="h-4 w-4 text-[#cb9f5a]" /> New item
-                    </button>
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                      <input
-                        value={customizedSearch}
-                        onChange={(e) => setCustomizedSearch(e.target.value)}
-                        placeholder="Search items…"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
-                      />
-                      {customizedSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setCustomizedSearch("")}
-                          className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          aria-label="Clear search"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                      <div className="relative sm:w-72">
+                        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          value={customizedSearch}
+                          onChange={(e) => setCustomizedSearch(e.target.value)}
+                          placeholder="Search items…"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
+                        />
+                        {customizedSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomizedSearch("")}
+                            className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            aria-label="Clear search"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={triggerAddCustomized}
+                        className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
+                      >
+                        <Plus className="h-4 w-4 text-[#cb9f5a]" /> New item
+                      </button>
                     </div>
                   </div>
 
-                  <div className="max-h-[calc(100vh-300px)] min-h-[200px] space-y-1 overflow-y-auto p-3">
+                  <div className="grid gap-3 p-4 sm:grid-cols-2 md:p-6 xl:grid-cols-3 2xl:grid-cols-4">
                     {visibleItems.map((s) => {
                       const active = activeCustomizedId === s.id;
                       const planCount = (s.plans || []).length;
@@ -5476,49 +5505,58 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                         <button
                           key={s.id}
                           type="button"
-                          onClick={() => selectCustomized(s)}
-                          className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl p-2 text-left transition-all ${
-                            active ? "bg-[#002a22] text-white shadow-sm" : "text-slate-700 hover:bg-slate-50"
+                          onClick={() => {
+                            selectCustomized(s);
+                            scrollToId("cz-editor");
+                          }}
+                          className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-3 text-left transition-all ${
+                            active ? "border-[#cb9f5a] bg-[#faf8f5] shadow-md" : "border-slate-100 bg-white hover:border-slate-200 hover:shadow-sm"
                           }`}
                         >
-                          <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100">
-                            {s.image ? <img src={s.image} alt="" className="h-full w-full object-cover" /> : <Sparkles className="h-4 w-4 text-[#cb9f5a]" />}
+                          <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100">
+                            {s.image ? <img src={s.image} alt="" className="h-full w-full object-cover" /> : <Sparkles className="h-5 w-5 text-[#cb9f5a]" />}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px] font-bold">{s.title}</span>
-                            <span className={`block text-[11px] font-medium ${active ? "text-white/60" : "text-slate-400"}`}>
-                              {planCount} plan{planCount === 1 ? "" : "s"}
+                            <span className="block truncate text-sm font-bold text-slate-800" title={s.title}>
+                              {s.title}
+                            </span>
+                            <span className="block text-xs font-medium text-slate-500">
+                              From ₹{Number(s.price || 0).toLocaleString("en-IN")} · {planCount} plan{planCount === 1 ? "" : "s"}
                             </span>
                           </span>
-                          <span className={`shrink-0 text-[12px] font-bold ${active ? "text-[#cb9f5a]" : "text-slate-500"}`}>
-                            ₹{Number(s.price || 0).toLocaleString("en-IN")}
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${
+                              active ? "bg-[#cb9f5a] text-[#002a22]" : "border border-slate-200 text-slate-600"
+                            }`}
+                          >
+                            <Edit3 className="h-3.5 w-3.5" /> {active ? "Editing" : "Edit"}
                           </span>
                         </button>
                       );
                     })}
                     {isNewItem && (
-                      <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[#cb9f5a] bg-[#faf8f5] p-2 text-[13px] font-bold text-[#9a7432]">
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
-                          <Plus className="h-4 w-4" />
+                      <div className="flex items-center gap-3 rounded-2xl border-2 border-dashed border-[#cb9f5a] bg-[#faf8f5] p-3 text-sm font-bold text-[#9a7432]">
+                        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white">
+                          <Plus className="h-5 w-5" />
                         </span>
-                        <span className="truncate">{customizedTitle.trim() || "New item…"}</span>
+                        <span className="truncate">{customizedTitle.trim() || "New item (editing below)…"}</span>
                       </div>
-                    )}
-                    {customizedServices.length === 0 && !isNewItem && (
-                      <div className="px-4 py-10 text-center">
-                        <Sparkles className="mx-auto h-8 w-8 text-slate-300" />
-                        <p className="mt-2 text-sm font-semibold text-slate-500">No items yet</p>
-                        <p className="text-xs text-slate-400">Click “New item” to add one.</p>
-                      </div>
-                    )}
-                    {q && customizedServices.length > 0 && visibleItems.length === 0 && (
-                      <p className="px-4 py-8 text-center text-sm text-slate-400">No item matches “{customizedSearch}”.</p>
                     )}
                   </div>
+                  {customizedServices.length === 0 && !isNewItem && (
+                    <div className="px-4 pb-10 text-center">
+                      <Sparkles className="mx-auto h-8 w-8 text-slate-300" />
+                      <p className="mt-2 text-sm font-semibold text-slate-500">No items yet</p>
+                      <p className="text-xs text-slate-400">Click “New item” to add one.</p>
+                    </div>
+                  )}
+                  {q && customizedServices.length > 0 && visibleItems.length === 0 && (
+                    <p className="px-4 pb-8 text-center text-sm text-slate-400">No item matches “{customizedSearch}”.</p>
+                  )}
                 </div>
 
-                {/* ───────── RIGHT: editor ───────── */}
-                <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
+                {/* ───────── BELOW: edit form ───────── */}
+                <div id="cz-editor" className="scroll-mt-4 overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
                   {activeCustomizedId ? (
                     <>
                       <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-6 py-5 md:px-8">

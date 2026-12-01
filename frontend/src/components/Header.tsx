@@ -1,7 +1,7 @@
 import { Link, useNavigate, useLocation } from "@tanstack/react-router";
 import { clearAllSessions } from "@/utils/session";
 import { useState, useEffect, useMemo } from "react";
-import { ADMIN_API_URL } from "../api/admin-api";
+import { ADMIN_API_URL, fetchAdminCatalog } from "../api/admin-api";
 import {
   MapPin,
   Phone,
@@ -20,7 +20,7 @@ import {
   Layers,
 } from "lucide-react";
 import { toast } from "sonner";
-import { SERVICES, type Category } from "@/data/servicesData";
+import { mergeAdminCatalog } from "@/data/servicesData";
 
 // Modular Header Sub-Components
 import { ProfileDrawer } from "./header/ProfileDrawer";
@@ -68,34 +68,41 @@ export default function Header({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [allServices, setAllServices] = useState<any[]>([]);
 
+  // Search list = the live database catalog (no built-in or cached copies), refreshed on admin edits
   useEffect(() => {
-    const list: any[] = [...SERVICES];
-    try {
-      const raw = localStorage.getItem("thedeepcleanerz_categories_v1");
-      if (raw) {
-        const cats: Category[] = JSON.parse(raw);
-        cats.forEach((cat) => {
-          if (Array.isArray(cat.services)) {
+    let ctrl: AbortController | null = null;
+    const load = () => {
+      ctrl?.abort();
+      ctrl = new AbortController();
+      fetchAdminCatalog(ctrl.signal)
+        .then((catalog) => {
+          const seen = new Set<string>();
+          const list: any[] = [];
+          mergeAdminCatalog(catalog).forEach((cat) =>
             cat.services.forEach((s) => {
-              if (!list.some((item) => item.id === s.id)) {
-                list.push({
-                  id: s.id,
-                  title: s.title,
-                  desc: s.desc || (s as any).description || "",
-                  price: s.price,
-                  img: s.img || s.image || "",
-                  Icon: Sparkles,
-                  sub: Array.isArray(s.sub) ? s.sub.map((x: any) => (typeof x === "string" ? { name: x } : x)) : [],
-                });
-              }
-            });
-          }
-        });
-      }
-    } catch (e) {
-      console.warn("Catalog cache mapping note:", e);
-    }
-    setAllServices(list);
+              if (seen.has(s.id)) return;
+              seen.add(s.id);
+              list.push({
+                id: s.id,
+                title: s.title,
+                desc: s.desc || "",
+                price: s.price,
+                img: s.img || s.image || "",
+                Icon: Sparkles,
+                sub: (s.sub || []).map((x) => ({ name: x })),
+              });
+            }),
+          );
+          setAllServices(list);
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener("catalog-updated", load);
+    return () => {
+      ctrl?.abort();
+      window.removeEventListener("catalog-updated", load);
+    };
   }, []);
 
   const filteredServices = useMemo(() => {

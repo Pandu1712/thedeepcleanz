@@ -35,6 +35,7 @@ import {
 import { CartItem } from "@/data/servicesData";
 import Header from "@/components/Header";
 import CartDrawer from "@/components/CartDrawer";
+import { CoreServicesLinks } from "@/components/CoreServicesLinks";
 
 type CustomizedSearch = {
   service?: string;
@@ -140,13 +141,12 @@ function CustomizedComponent() {
 
     Promise.all([
       fetchCustomizedServices(ctrl.signal),
-      fetchAdminCatalog(ctrl.signal).catch(() => ({ categories: [] })),
+      fetchAdminCatalog(ctrl.signal).catch(() => ({ categories: [], services: [] })),
     ])
       .then(([customized, catalog]) => {
         setServices(customized || []);
-        if (catalog && catalog.categories) {
-          setAllServices(catalog.categories.flatMap((c: any) => c.services || []));
-        }
+        // services are a separate list in the API response (not nested in categories)
+          setAllServices(Array.isArray(catalog?.services) ? catalog.services : []);
       })
       .catch((err) => {
         console.error("Failed to load customized services / catalog:", err);
@@ -165,13 +165,12 @@ function CustomizedComponent() {
     const handleLiveCatalogUpdate = () => {
       Promise.all([
         fetchCustomizedServices(undefined, true),
-        fetchAdminCatalog(undefined, true).catch(() => ({ categories: [] })),
+        fetchAdminCatalog(undefined, true).catch(() => ({ categories: [], services: [] })),
       ])
         .then(([customized, catalog]) => {
           setServices(customized || []);
-          if (catalog && catalog.categories) {
-            setAllServices(catalog.categories.flatMap((c: any) => c.services || []));
-          }
+          // services are a separate list in the API response (not nested in categories)
+            setAllServices(Array.isArray(catalog?.services) ? catalog.services : []);
         })
         .catch(() => {});
     };
@@ -490,32 +489,7 @@ function CustomizedComponent() {
               <h4 className="font-display text-xs font-bold uppercase tracking-[0.2em] text-emerald-400 border-b border-emerald-800/40 pb-3">
                 Our Core Services
               </h4>
-              <ul className="mt-5 space-y-3 text-xs font-semibold">
-                {[
-                  { id: "house", title: "Full House Deep Clean" },
-                  { id: "kitchen", title: "Kitchen Degreasing" },
-                  { id: "bathroom", title: "Bathroom Sanitisation" },
-                  { id: "sofa", title: "Sofa & Carpet Wash" },
-                  { id: "office", title: "Office Deep Cleaning" },
-                  { id: "balcony", title: "Balcony Restoration" },
-                ].map((s) => (
-                  <li key={s.id}>
-                    <a
-                      href={
-                        s.id === "office" || s.id === "balcony"
-                          ? "/services"
-                          : `/?category=${s.id === "sofa" ? "sofa-carpet" : s.id}`
-                      }
-                      className="group flex items-center gap-1 text-slate-300 hover:text-emerald-400 transition-all duration-200"
-                    >
-                      <span className="h-1 w-1 rounded-full bg-emerald-400 scale-0 group-hover:scale-100 transition-transform duration-200 mr-1" />
-                      <span className="group-hover:translate-x-1.5 transition-transform duration-250">
-                        {s.title}
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              <CoreServicesLinks />
             </div>
 
             {/* Column 4: Contact & Support */}

@@ -32,12 +32,16 @@ export default function CartDrawer({
   removeItem,
   onCheckout,
   onAddItem,
-  allServices = [],
+  allServices: allServicesProp = [],
   customizedServices = [],
 }: CartDrawerProps) {
   // Dynamic recommendations based on current cart items
   const recommendations = useMemo(() => {
     if (!Array.isArray(cart) || cart.length === 0) return [];
+    // Only bookable, fixed-price database services can be suggested (never custom-quote ones)
+    const allServices = (allServicesProp || []).filter(
+      (s) => s && s.paymentType !== "custom_quote" && s.paymentType !== "quote" && Number(s.price) > 0,
+    );
 
     const list: Array<{ id: string; title: string; price: number; img: string; desc: string }> = [];
 
@@ -109,40 +113,9 @@ export default function CartDrawer({
       });
     }
 
-    if (list.length < 3) {
-      const fallbacks = [
-        {
-          id: "rec-mini-ac",
-          title: "AC Filter Wash",
-          price: 59,
-          img: "https://images.unsplash.com/photo-1621905252507-b354bc25edac?auto=format&fit=crop&w=150&q=80",
-          desc: "Quick filter dust wash",
-        },
-        {
-          id: "rec-fan-clean",
-          title: "Ceiling Fan Deep Cleaning",
-          price: 99,
-          img: "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?auto=format&fit=crop&w=150&q=80",
-          desc: "Rust and grease dust removal",
-        },
-        {
-          id: "rec-sofa-shampoo",
-          title: "Sofa Dry Vacuum & Shine",
-          price: 299,
-          img: "https://images.unsplash.com/photo-1555041469-a586c61ea9bc?auto=format&fit=crop&w=150&q=80",
-          desc: "Single seat eco shine wash",
-        },
-      ];
-      fallbacks.forEach((fb) => {
-        const isInCart = cart.some((item) => item.id.includes(fb.id));
-        if (!isInCart && !list.some((item) => item.id === fb.id)) {
-          list.push(fb);
-        }
-      });
-    }
-
+    // Only real database items are suggested (no made-up add-ons with fixed prices)
     return list.slice(0, 4);
-  }, [cart, allServices, customizedServices]);
+  }, [cart, allServicesProp, customizedServices]);
 
   if (!open) return null;
 

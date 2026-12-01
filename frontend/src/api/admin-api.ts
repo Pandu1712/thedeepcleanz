@@ -152,30 +152,49 @@ function isAbortError(err: unknown): boolean {
   return (err as { name?: string })?.name === "AbortError";
 }
 
-export async function fetchAdminCatalog(signal?: AbortSignal, forceFresh = true): Promise<AdminCatalog> {
+// One GET with its own timeout; the caller's signal (newer refresh started) also cancels it.
+async function fetchJsonFresh<T>(path: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<T> {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener("abort", onAbort);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4000);
-    const url = `${ADMIN_API_URL}/api/catalog?_t=${Date.now()}`;
-    const res = await fetch(url, {
-      signal: signal || ctrl.signal,
+    const res = await fetch(`${ADMIN_API_URL}${path}${path.includes("?") ? "&" : "?"}_t=${Date.now()}`, {
+      signal: ctrl.signal,
+      // No custom headers: a plain GET needs no CORS preflight (works in the Android app too);
+      // the _t timestamp + no-store already prevent any cached copy.
       cache: "no-store",
-      headers: {
-        "Cache-Control": "no-cache",
-        Pragma: "no-cache",
-      },
     });
+    if (!res.ok) throw await readError(res, `Request failed: ${res.status}`);
+    return (await res.json()) as T;
+  } finally {
     clearTimeout(timer);
-    if (!res.ok) throw await readError(res, `Catalog request failed: ${res.status}`);
-    const data = (await res.json()) as AdminCatalog;
-    lastGoodCatalog = { categories: data.categories || [], services: data.services || [] };
-    return lastGoodCatalog;
-  } catch (err) {
-    // A request cancelled by the caller (newer refresh started) must not overwrite the page
-    if (signal?.aborted) throw err;
-    console.warn("Catalog fetch failed or timed out, using last loaded data:", err);
-    return lastGoodCatalog || { categories: [], services: [] };
+    signal?.removeEventListener("abort", onAbort);
   }
+}
+
+/**
+ * Customer pages: the catalog always comes from the database. Slow mobile networks get a
+ * longer timeout and one retry. If it still fails we keep the last data loaded in this
+ * session; on the very first load we throw, so the page shows "couldn't load / retry"
+ * instead of an empty or made-up catalog.
+ */
+export async function fetchAdminCatalog(signal?: AbortSignal, _forceFresh = true): Promise<AdminCatalog> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const data = await fetchJsonFresh<AdminCatalog>("/api/catalog", signal, 12000);
+      lastGoodCatalog = { categories: data.categories || [], services: data.services || [] };
+      return lastGoodCatalog;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      lastErr = err;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 1200));
+    }
+  }
+  console.warn("Catalog fetch failed:", lastErr);
+  if (lastGoodCatalog) return lastGoodCatalog;
+  throw lastErr instanceof Error ? lastErr : new Error("Could not load services. Please check your internet and try again.");
 }
 
 /** Admin version: throws on failure so the dashboard keeps its current data instead of
@@ -186,8 +205,7 @@ export async function fetchAdminCatalogStrict(): Promise<AdminCatalog> {
   try {
     const res = await fetch(`${ADMIN_API_URL}/api/catalog?_t=${Date.now()}`, {
       signal: ctrl.signal,
-      cache: "no-store",
-      headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
+      cache: "no-store", // no custom headers → no CORS preflight (Android app)
     });
     if (!res.ok) throw await readError(res, `Catalog request failed: ${res.status}`);
     const data = (await res.json()) as AdminCatalog;
@@ -749,30 +767,26 @@ export type AdminCustomizedService = {
   plans?: ServicePlan[];
 };
 
+/** Customer pages: customized items always come from the database (same rules as the catalog). */
 export async function fetchCustomizedServices(
   signal?: AbortSignal,
-  forceFresh = true,
+  _forceFresh = true,
 ): Promise<AdminCustomizedService[]> {
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
-    const url = forceFresh
-      ? `${ADMIN_API_URL}/api/customized-services?_t=${Date.now()}`
-      : `${ADMIN_API_URL}/api/customized-services`;
-    const res = await fetch(url, {
-      signal: signal || ctrl.signal,
-      cache: forceFresh ? "no-store" : "default",
-      headers: forceFresh ? { "Cache-Control": "no-cache, no-store, must-revalidate", Pragma: "no-cache" } : undefined,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return lastGoodCustomized || [];
-    const data = await res.json();
-    lastGoodCustomized = Array.isArray(data) ? (data as AdminCustomizedService[]) : [];
-    return lastGoodCustomized;
-  } catch (err) {
-    if (signal?.aborted && isAbortError(err)) throw err;
-    return lastGoodCustomized || [];
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const data = await fetchJsonFresh<unknown>("/api/customized-services", signal, 12000);
+      lastGoodCustomized = Array.isArray(data) ? (data as AdminCustomizedService[]) : [];
+      return lastGoodCustomized;
+    } catch (err) {
+      if (signal?.aborted && isAbortError(err)) throw err;
+      lastErr = err;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 1200));
+    }
   }
+  console.warn("Customized services fetch failed:", lastErr);
+  if (lastGoodCustomized) return lastGoodCustomized;
+  throw lastErr instanceof Error ? lastErr : new Error("Could not load customized services.");
 }
 
 export async function createCustomizedService(

@@ -52,6 +52,12 @@ export default function HomeReviewsSection({
           </div>
         </div>
 
+        {sortedReviews.length === 0 && (
+          <p className="mt-6 rounded-2xl border border-dashed border-slate-200 bg-white px-5 py-8 text-center text-sm text-slate-500">
+            Customer reviews will appear here after their first bookings.
+          </p>
+        )}
+
         <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           {sortedReviews.slice(0, showAllReviews ? undefined : 4).map((r, index) => (
             <div

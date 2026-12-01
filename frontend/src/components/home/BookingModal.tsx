@@ -26,6 +26,8 @@ import {
 import { toast } from "sonner";
 import { todayLocalStr,
   fetchAdminCatalog,
+  fetchCustomizedServices,
+  type AdminCustomizedService,
   postAdminBooking,
   createRazorpayOrder,
   validateCoupon,
@@ -80,44 +82,6 @@ function getDefaultBookingDate(): string {
 }
 
 // Static Suggested Add-on Services
-const BOOKING_ADD_ON_SERVICES = [
-  {
-    id: "addon-mattress-cleaning",
-    title: "Mattress Deep Shampooing",
-    price: 349,
-    img: "https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=200&q=80",
-    desc: "Dustmite removal & antibacterial foam",
-  },
-  {
-    id: "addon-ceiling-fan-wash",
-    title: "Ceiling Fan Deep Scrub",
-    price: 99,
-    img: "https://images.unsplash.com/photo-1527018601619-a508a2be00cd?auto=format&fit=crop&w=200&q=80",
-    desc: "Grease and dust removal with shine polish",
-  },
-  {
-    id: "addon-fridge-interior",
-    title: "Refrigerator Sanitization",
-    price: 349,
-    img: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=200&q=80",
-    desc: "Shelf scrub, odor neutralizer & fungus wipe",
-  },
-  {
-    id: "addon-chimney-degrease",
-    title: "Kitchen Chimney Degreasing",
-    price: 499,
-    img: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=200&q=80",
-    desc: "Deep carbon & oil filter wash",
-  },
-  {
-    id: "addon-balcony-scrub",
-    title: "Balcony Power Scrub",
-    price: 299,
-    img: "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=200&q=80",
-    desc: "High-pressure washer for tiles",
-  },
-];
-
 export const BookingModal = memo(function BookingModal({
   open,
   onClose,
@@ -138,6 +102,17 @@ export const BookingModal = memo(function BookingModal({
   onAddItem?: (item: { id: string; title: string; price: number; img: string }) => void;
 }) {
   const slots = STANDARD_TIME_SLOTS;
+
+  // "Add on" suggestions = the Customized Clean items from the database (admin-managed prices)
+  const [addOnItems, setAddOnItems] = useState<AdminCustomizedService[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    const ctrl = new AbortController();
+    fetchCustomizedServices(ctrl.signal)
+      .then((list) => setAddOnItems(Array.isArray(list) ? list.filter((x) => x && Number(x.price) > 0) : []))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [open]);
 
   const [form, setForm] = useState(() => {
     const defaultDate = getDefaultBookingDate();
@@ -2468,7 +2443,8 @@ export const BookingModal = memo(function BookingModal({
                 </div>
               </div>
 
-              {/* SECTION 5: ADD ON SERVICES (Matching Video) */}
+              {/* SECTION 5: ADD ON SERVICES — Customized Clean items from the database */}
+              {addOnItems.length > 0 && (
               <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-3xs space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-[#002A22]">Add On Services</span>
@@ -2478,8 +2454,14 @@ export const BookingModal = memo(function BookingModal({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {Array.isArray(BOOKING_ADD_ON_SERVICES) && BOOKING_ADD_ON_SERVICES.map((addon) => {
-                    const isInCart = Array.isArray(cart) && cart.some((item) => item?.id && typeof item.id === "string" && item.id.includes(addon.id));
+                  {addOnItems.slice(0, 6).map((item) => {
+                    const addon = {
+                      id: item.id,
+                      title: item.title,
+                      price: Number(item.price) || 0,
+                      img: item.image || "/images/service-interior.jpg",
+                    };
+                    const isInCart = Array.isArray(cart) && cart.some((c) => c?.id === addon.id || (typeof c?.id === "string" && c.id.startsWith(`${addon.id}-`)));
                     return (
                       <div
                         key={addon.id}
@@ -2529,6 +2511,7 @@ export const BookingModal = memo(function BookingModal({
                   })}
                 </div>
               </div>
+              )}
 
               {/* SECTION 6: INSTRUCTIONS & PREFERENCES (Matching Video) */}
               <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-3xs space-y-3">

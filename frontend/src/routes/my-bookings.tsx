@@ -72,6 +72,7 @@ import imgBalcony from "@/assets/service-balcony.jpg";
 import imgInterior from "@/assets/service-interior.jpg";
 import imgFurniture from "@/assets/service-furniture.jpg";
 import imgTank from "@/assets/service-tank.jpg";
+import { CoreServicesLinks } from "@/components/CoreServicesLinks";
 
 const serviceImageMap: Record<string, string> = {
   house: imgHouse,
@@ -1665,32 +1666,7 @@ function MyBookingsPage() {
               <h4 className="font-display text-xs font-bold uppercase tracking-[0.2em] text-emerald-400 border-b border-emerald-800/40 pb-3">
                 Our Core Services
               </h4>
-              <ul className="mt-5 space-y-3 text-xs font-semibold">
-                {[
-                  { id: "house", title: "Full House Deep Clean" },
-                  { id: "kitchen", title: "Kitchen Degreasing" },
-                  { id: "bathroom", title: "Bathroom Sanitisation" },
-                  { id: "sofa", title: "Sofa & Carpet Wash" },
-                  { id: "office", title: "Office Deep Cleaning" },
-                  { id: "balcony", title: "Balcony Restoration" },
-                ].map((s) => (
-                  <li key={s.id}>
-                    <a
-                      href={
-                        s.id === "office" || s.id === "balcony"
-                          ? "/services"
-                          : `/?category=${s.id === "sofa" ? "sofa-carpet" : s.id}`
-                      }
-                      className="group flex items-center gap-1 text-slate-300 hover:text-emerald-400 transition-all duration-200"
-                    >
-                      <span className="h-1 w-1 rounded-full bg-emerald-400 scale-0 group-hover:scale-100 transition-transform duration-200 mr-1" />
-                      <span className="group-hover:translate-x-1.5 transition-transform duration-250">
-                        {s.title}
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              <CoreServicesLinks />
             </div>
 
             {/* Column 4: Contact & Support */}

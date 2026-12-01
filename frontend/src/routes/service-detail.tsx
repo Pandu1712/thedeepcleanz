@@ -32,11 +32,7 @@ import {
   Plus,
 } from "lucide-react";
 import {
-  DEFAULT_CATEGORIES,
-  SERVICES,
-  FURNISHED_SERVICES,
-  VACANT_SERVICES,
-  VILLA_SERVICES,
+  type Category,
   type Service,
   type CartItem,
   getServiceIcon,
@@ -136,6 +132,8 @@ export const Route = createFileRoute("/service-detail")({
  */
 function getServiceDetailImage(s: any): string {
   if (!s) return imgHouse;
+  // The image the admin uploaded always wins; stock pictures are only a fallback
+  if (s.image) return s.image;
   const id = (s.id || "").toLowerCase();
   const title = (s.title || "").toLowerCase();
 
@@ -230,9 +228,10 @@ function ServiceDetailPage() {
     }
   }, []);
 
-  // Catalog state (defaults to pre-bundled DEFAULT_CATEGORIES so data renders instantly with 0ms delay)
-  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
-  const [loadingCatalog, setLoadingCatalog] = useState(false);
+  // Catalog state — always from the database (no built-in copy)
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [catalogError, setCatalogError] = useState(false);
   const [customizedServices, setCustomizedServices] = useState<any[]>([]);
   // Cart & Booking State
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -353,14 +352,14 @@ function ServiceDetailPage() {
   useEffect(() => {
     fetchAdminCatalog()
       .then((data) => {
-        if (data && Array.isArray(data.categories) && data.categories.length > 0) {
-          setCategories(mergeAdminCatalog(data));
-        }
-        if (data && Array.isArray(data.services) && data.services.length > 0) {
-          setRawAdminServices(data.services);
-        }
+        setCategories(mergeAdminCatalog(data));
+        setRawAdminServices(Array.isArray(data?.services) ? data.services : []);
+        setCatalogError(false);
       })
-      .catch((err) => console.warn("Catalog background sync note:", err))
+      .catch((err) => {
+        console.warn("Catalog load failed:", err);
+        setCatalogError(true);
+      })
       .finally(() => setLoadingCatalog(false));
 
     fetchCustomizedServices()
@@ -377,21 +376,15 @@ function ServiceDetailPage() {
     const handleLiveCatalogUpdate = () => {
       fetchAdminCatalog(undefined, true)
         .then((data) => {
-          if (data && Array.isArray(data.categories) && data.categories.length > 0) {
-            setCategories(mergeAdminCatalog(data));
-          }
-          if (data && Array.isArray(data.services) && data.services.length > 0) {
-            setRawAdminServices(data.services);
-          }
+          setCategories(mergeAdminCatalog(data));
+          setRawAdminServices(Array.isArray(data?.services) ? data.services : []);
+          setCatalogError(false);
+          setLoadingCatalog(false);
         })
         .catch((err) => console.warn("Live catalog sync error:", err));
 
       fetchCustomizedServices(undefined, true)
-        .then((data) => {
-          if (Array.isArray(data) && data.length > 0) {
-            setCustomizedServices(data);
-          }
-        })
+        .then((data) => setCustomizedServices(Array.isArray(data) ? data : []))
         .catch(() => {});
     };
 
@@ -402,16 +395,9 @@ function ServiceDetailPage() {
   // Find target service with resilient matching across all aliases
   const service = useMemo(() => {
     const rawId = (serviceId || "").toLowerCase().trim();
+    if (!rawId) return null;
 
-    // 0. Direct match from rawAdminServices (contains complete plans from MySQL database / API)
-    if (Array.isArray(rawAdminServices) && rawAdminServices.length > 0) {
-      const directAdminMatch = rawAdminServices.find(
-        (s) => s && (s.id?.toLowerCase() === rawId || s.title?.toLowerCase() === rawId)
-      );
-      if (directAdminMatch) return directAdminMatch;
-    }
-
-    // 1. Exact ID or Title match in catalog categories
+    // 1. Exact ID or title match in the database catalog (category custom-quote already applied)
     if (Array.isArray(categories)) {
       for (const cat of categories) {
         if (cat && Array.isArray(cat.services)) {
@@ -423,30 +409,15 @@ function ServiceDetailPage() {
       }
     }
 
-    // 2. Search direct subcategory lists
-    const allKnownSubServices = [
-      ...FURNISHED_SERVICES,
-      ...VACANT_SERVICES,
-      ...VILLA_SERVICES,
-    ];
-    const foundInSubs = allKnownSubServices.find(
-      (s) => s && (s.id.toLowerCase() === rawId || s.title.toLowerCase() === rawId)
-    );
-    if (foundInSubs) return foundInSubs;
-
-    // 3. Substring match in rawAdminServices
-    if (rawId && Array.isArray(rawAdminServices)) {
-      const foundSubAdmin = rawAdminServices.find(
-        (s) =>
-          s &&
-          (s.id?.toLowerCase().includes(rawId) ||
-            rawId.includes(s.id?.toLowerCase()) ||
-            s.title?.toLowerCase().includes(rawId))
+    // 2. Exact match in the raw database rows
+    if (Array.isArray(rawAdminServices)) {
+      const directAdminMatch = rawAdminServices.find(
+        (s) => s && (s.id?.toLowerCase() === rawId || s.title?.toLowerCase() === rawId)
       );
-      if (foundSubAdmin) return foundSubAdmin;
+      if (directAdminMatch) return directAdminMatch;
     }
 
-    // 4. Prefix / substring match in catalog categories
+    // 3. Prefix / substring match in catalog categories
     if (rawId && Array.isArray(categories)) {
       for (const cat of categories) {
         if (cat && Array.isArray(cat.services)) {
@@ -462,6 +433,18 @@ function ServiceDetailPage() {
       }
     }
 
+    // 4. Substring match in rawAdminServices
+    if (rawId && Array.isArray(rawAdminServices)) {
+      const foundSubAdmin = rawAdminServices.find(
+        (s) =>
+          s &&
+          (s.id?.toLowerCase().includes(rawId) ||
+            rawId.includes(s.id?.toLowerCase()) ||
+            s.title?.toLowerCase().includes(rawId))
+      );
+      if (foundSubAdmin) return foundSubAdmin;
+    }
+
     // 5. Check customized services
     if (Array.isArray(customizedServices)) {
       const foundCustom = customizedServices.find(
@@ -475,21 +458,8 @@ function ServiceDetailPage() {
       if (foundCustom) return foundCustom;
     }
 
-    // 6. Direct match from static SERVICES definition
-    if (Array.isArray(SERVICES)) {
-      const directFound = SERVICES.find(
-        (s) =>
-          s &&
-          (s.id?.toLowerCase() === rawId ||
-            s.id?.toLowerCase().includes(rawId) ||
-            rawId.includes(s.id?.toLowerCase()) ||
-            s.title?.toLowerCase().includes(rawId))
-      );
-      if (directFound) return directFound;
-    }
-
-    // 7. Safe ultimate fallback
-    return categories[0]?.services?.[0] || FURNISHED_SERVICES[0] || SERVICES[0] || null;
+    // Not in the database (e.g. deleted by the admin) → "not found", never a different service
+    return null;
   }, [categories, rawAdminServices, customizedServices, serviceId]);
 
   const activeCity = useMemo(() => {
@@ -848,11 +818,45 @@ function ServiceDetailPage() {
   };
 
   if (!service) {
+    if (loadingCatalog) {
+      return (
+        <div className="min-h-screen bg-[#FBFBF9] flex items-center justify-center p-6">
+          <div className="text-center space-y-4">
+            <div className="h-12 w-12 border-4 border-[#0B6B46] border-t-transparent rounded-full animate-spin mx-auto" />
+            <p className="text-sm font-bold text-[#002A22]">Loading service details…</p>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-[#FBFBF9] flex items-center justify-center p-6">
-        <div className="text-center space-y-4">
-          <div className="h-12 w-12 border-4 border-[#0B6B46] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm font-bold text-[#002A22]">Loading Luxury Service Details...</p>
+        <div className="max-w-sm text-center">
+          <span className="mb-3 block text-3xl">{catalogError ? "📡" : "🔍"}</span>
+          <h1 className="text-lg font-black text-[#002A22]">
+            {catalogError ? "Couldn’t load this service" : "This service is no longer available"}
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-500">
+            {catalogError
+              ? "Please check your internet connection and try again."
+              : "It may have been renamed or removed. Please browse our current services."}
+          </p>
+          <div className="mt-5 flex justify-center gap-2.5">
+            {catalogError && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLoadingCatalog(true);
+                  window.dispatchEvent(new Event("catalog-updated"));
+                }}
+                className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Try again
+              </button>
+            )}
+            <a href="/services" className="rounded-full bg-[#0B6B46] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#095a3b]">
+              View all services
+            </a>
+          </div>
         </div>
       </div>
     );

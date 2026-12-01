@@ -42,13 +42,14 @@ import {
   type Category,
   type Service,
   type CartItem,
-  DEFAULT_CATEGORIES,
   mergeAdminCatalog,
   getServiceIcon,
+  getCategoryIcon,
   isCommercialService,
 } from "@/data/servicesData";
 import Header from "@/components/Header";
 import CartDrawer from "@/components/CartDrawer";
+import { CoreServicesLinks } from "@/components/CoreServicesLinks";
 
 type ServicesSearch = {
   category?: string;
@@ -99,6 +100,8 @@ export const Route = createFileRoute("/services")({
 });
 
 const getServiceCardImage = (s: Service) => {
+  // The image the admin uploaded always wins; stock pictures are only a fallback
+  if (s.image) return s.image;
   const id = (s.id || "").toLowerCase();
   if (id.includes("fridge")) return "/images/service-fridge.jpg";
   if (id.includes("sofa")) return "/images/service-sofa.jpg";
@@ -138,8 +141,9 @@ function ServicesComponent() {
   const searchParams = Route.useSearch();
   const navigate = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
-  const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
-  const [selectedCatId, setSelectedCatId] = useState<string>(() => searchParams.category || "full-house");
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [catalogError, setCatalogError] = useState(false);
+  const [selectedCatId, setSelectedCatId] = useState<string>(() => searchParams.category || "");
   const [activeSubId, setActiveSubId] = useState<string | null>(() => searchParams.sub || null);
 
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -205,7 +209,13 @@ function ServicesComponent() {
   }, []);
 
   useEffect(() => {
-    const cat = searchParams.category || "full-house";
+    const firstMain = categories.find((c) => !c.parentId)?.id || "";
+    const cat =
+      searchParams.category && categories.some((c) => c.id === searchParams.category)
+        ? searchParams.category
+        : categories.length > 0
+          ? firstMain
+          : searchParams.category || "";
     setSelectedCatId(cat);
 
     const subs = categories.filter((c) => c.parentId === cat);
@@ -271,19 +281,13 @@ function ServicesComponent() {
       .then((catalog) => {
         const merged = mergeAdminCatalog(catalog);
         setCategories(merged);
+        setCatalogError(false);
         const parents = merged.filter((c) => !c.parentId);
-        if (parents.length > 0) {
-          const defaultCat =
-            searchParams.category && parents.some((c) => c.id === searchParams.category)
-              ? searchParams.category
-              : (searchParams.category || "full-house");
-          setSelectedCatId(defaultCat);
-        } else {
-          setSelectedCatId("full-house");
-        }
+        const known = (id?: string) => !!id && merged.some((c) => c.id === id);
+        setSelectedCatId(known(searchParams.category) ? (searchParams.category as string) : parents[0]?.id || "");
       })
-      .catch(() => {
-        setSelectedCatId(searchParams.category || "full-house");
+      .catch((err) => {
+        if ((err as { name?: string })?.name !== "AbortError") setCatalogError(true);
       })
       .finally(() => setIsLoading(false));
 
@@ -312,6 +316,8 @@ function ServicesComponent() {
         .then((catalog) => {
           const merged = mergeAdminCatalog(catalog);
           setCategories(merged);
+          setCatalogError(false);
+          setIsLoading(false);
         })
         .catch((err) => console.warn("Live catalog refresh error:", err));
 
@@ -513,48 +519,6 @@ function ServicesComponent() {
     { href: "/#reviews", label: "Reviews" },
   ];
 
-  const primaryPackages = [
-    {
-      id: "commercial",
-      title: "Commercial Post Interior Cleaning",
-      rating: "4.8",
-      image: "/images/service-card-1.jpg",
-      icon: Building2,
-      desc: "Elite clinical-grade sanitation for corporate offices, hotels, and post-construction spaces.",
-      features: ["Dust Removal", "Surface Sanitization", "Waste Disposal"],
-      priceText: "Customized Price",
-      onAction: () => {
-        navigate({ to: "/service-detail", search: { id: "office" } });
-      },
-    },
-    {
-      id: "customized",
-      title: "Customized Cleaning Package",
-      rating: "4.6",
-      image: "/images/service-card-2.jpg",
-      icon: Sofa,
-      desc: "Bespoke, room-by-room professional cleaning tailored entirely to your personal space.",
-      features: ["Deep Cleaning", "Disinfection", "Odor Control"],
-      priceText: "Customized Price",
-      onAction: () => {
-        navigate({ to: "/customized", search: { service: undefined } });
-      },
-    },
-    {
-      id: "full-house",
-      title: "Full House Deep Cleaning",
-      rating: "4.7",
-      image: "/images/service-card-3.jpg",
-      icon: HomeIcon,
-      desc: "Top-to-bottom ultra-premium sanitation and deep cleaning engineered for luxury homes.",
-      features: ["Floor Care", "Kitchen Care", "Bathroom Care"],
-      priceText: "Customized Price",
-      onAction: () => {
-        navigate({ to: "/service-detail", search: { id: "house" } });
-      },
-    },
-  ];
-
   const handleCategoryClick = (catId: string) => {
     setSelectedCatId(catId);
     setActiveSubId(null);
@@ -687,18 +651,8 @@ function ServicesComponent() {
               <div className="flex items-center gap-1.5 min-w-max">
                 {parentCategories.map((cat) => {
                   const isActive = selectedCatId === cat.id;
-                  const CategoryIcon =
-                    cat.id === "full-house"
-                      ? HomeIcon
-                      : cat.id === "customized"
-                      ? Sofa
-                      : Building2;
-                  const shortTitle =
-                    cat.id === "full-house"
-                      ? "Full House"
-                      : cat.id === "customized"
-                      ? "Customized"
-                      : "Commercial";
+                  const CategoryIcon = getCategoryIcon(cat.title);
+                  const shortTitle = cat.title;
 
                   return (
                     <button
@@ -735,12 +689,7 @@ function ServicesComponent() {
                 {parentCategories.map((cat) => {
                   const isActive = selectedCatId === cat.id;
                   const childCats = categories.filter((c) => c.parentId === cat.id);
-                  const CategoryIcon =
-                    cat.id === "commercial"
-                      ? Building2
-                      : cat.id === "customized"
-                      ? Sofa
-                      : HomeIcon;
+                  const CategoryIcon = getCategoryIcon(cat.title);
 
                   return (
                     <div key={cat.id} className="space-y-1">
@@ -853,7 +802,7 @@ function ServicesComponent() {
                     <span>SELECT YOUR FLAT OR PROPERTY TYPE</span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
-                    Full House Deep Cleaning Categories
+                    {categories.find((c) => c.id === selectedCatId)?.title || "Choose a type"}
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl leading-relaxed">
                     Select your layout below to view customized BHK packages, detailed inclusions, and transparent pricing.
@@ -863,12 +812,7 @@ function ServicesComponent() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-5">
                   {subCategories.map((sub) => {
                     const startPrice = getSubCategoryStartingPrice(sub);
-                    const subImage = getSubCategoryImage(sub.id);
-                    const includesList = sub.includes || [
-                      "Complete Dusting & Wipedown",
-                      "Bathroom & Kitchen Degreasing",
-                      "Floor Deep Scrubbing",
-                    ];
+                    const subImage = sub.image || getSubCategoryImage(sub.id);
 
                     return (
                       <div
@@ -986,16 +930,10 @@ function ServicesComponent() {
                                : s.id.includes("sofa") ? "4.8"
                                : "4.8";
                   const imageUrl = getServiceCardImage(s);
-                  const features = s.sub && s.sub.length > 0
-                    ? s.sub.slice(0, 3)
-                    : ["Dust Removal", "Surface Sanitization", "Eco-friendly Clean"];
-
-                  const CardCategoryIcon =
-                    selectedCatId === "commercial"
-                      ? Building2
-                      : selectedCatId === "customized"
-                      ? Sofa
-                      : HomeIcon;
+                  const features = (s.sub || []).slice(0, 3);
+                  const CardCategoryIcon = getCategoryIcon(
+                    categories.find((c) => c.id === selectedCatId)?.title || s.title,
+                  );
 
                   return (
                     <article
@@ -1031,7 +969,7 @@ function ServicesComponent() {
                           </h3>
                         </div>
                         <p className="text-xs text-slate-500 font-normal leading-relaxed line-clamp-2 mt-1">
-                          {s.desc || "Elite clinical-grade sanitation tailored specifically to your space."}
+                          {s.desc}
                         </p>
                         {/* Feature Tags */}
                         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -1049,7 +987,7 @@ function ServicesComponent() {
 
                       {/* Right: Price & CTA */}
                       <div className="flex md:flex-col items-center md:items-end justify-between md:justify-center gap-3 w-full md:w-auto shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100">
-                        {isCommercialService(s) || selectedCatId === "commercial" ? (
+                        {isCommercialService(s) ? (
                           <>
                             <div className="flex items-center gap-1.5 text-xs font-bold text-[#007A48] bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-full shrink-0">
                               <Sparkles className="h-3 w-3 text-[#007A48]" />
@@ -1092,80 +1030,50 @@ function ServicesComponent() {
                 })}
               </div>
             ) : (
-              /* PRIMARY PACKAGES LIST (EXACT MATCH TO REFERENCE DESIGN) */
-              <div className="space-y-4">
-                {primaryPackages.map((pkg) => {
-                  const IconComponent = pkg.icon;
-                  return (
-                    <article
-                      key={pkg.id}
-                      id={`pkg-${pkg.id}`}
-                      onClick={pkg.onAction}
-                      className="group bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col md:flex-row gap-5 items-start md:items-center justify-between scroll-mt-28"
-                    >
-                      {/* Left: Image with Rating Badge */}
-                      <div className="relative w-full md:w-[240px] lg:w-[260px] h-[155px] rounded-xl overflow-hidden bg-slate-100 shrink-0">
-                        <img
-                          src={pkg.image}
-                          alt={pkg.title}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        />
-                        <div className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full text-[11px] font-bold text-slate-800 flex items-center gap-1 shadow-xs border border-slate-100">
-                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                          <span>{pkg.rating}</span>
-                        </div>
+              /* Nothing to list: still loading, failed, or the admin has not added services yet */
+              isLoading && categories.length === 0 ? (
+                <div className="space-y-4">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="flex animate-pulse flex-col gap-5 rounded-2xl border border-slate-200/80 bg-white p-4 md:flex-row">
+                      <div className="h-[155px] w-full shrink-0 rounded-xl bg-slate-100 md:w-[240px]" />
+                      <div className="flex-1 space-y-3 py-2">
+                        <div className="h-5 w-1/2 rounded bg-slate-100" />
+                        <div className="h-3 w-3/4 rounded bg-slate-100" />
+                        <div className="h-3 w-2/3 rounded bg-slate-100" />
                       </div>
-
-                      {/* Center: Details */}
-                      <div className="flex-1 min-w-0 pr-2">
-                        <div className="flex items-center gap-2.5 mb-1.5">
-                          <div className="h-9 w-9 rounded-xl bg-[#EBF5EE] text-[#007A48] flex items-center justify-center shrink-0">
-                            <IconComponent className="h-4.5 w-4.5 stroke-[1.8]" />
-                          </div>
-                          <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug group-hover:text-[#007A48] transition-colors">
-                            {pkg.title}
-                          </h3>
-                        </div>
-                        <p className="text-xs text-slate-500 font-normal leading-relaxed line-clamp-2 mt-1">
-                          {pkg.desc}
-                        </p>
-                        {/* Feature Tags */}
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                          {pkg.features.map((f, idx) => (
-                            <span
-                              key={idx}
-                              className="inline-flex items-center gap-1 bg-[#F4F8F5] text-[#007A48] text-[10px] font-semibold px-2.5 py-1 rounded-md border border-emerald-100"
-                            >
-                              <Check className="h-2.5 w-2.5 stroke-[3]" />
-                              {f}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Right: Price & CTA */}
-                      <div className="flex md:flex-col items-center md:items-end justify-between md:justify-center gap-3 w-full md:w-auto shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100">
-                        <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-800 shrink-0">
-                          <Tag className="h-3.5 w-3.5 text-[#007A48] shrink-0" />
-                          <span>{pkg.priceText}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            pkg.onAction();
-                          }}
-                          className="btn-luxury-primary text-xs py-2 px-4.5 min-h-[38px] sm:min-h-[42px] shrink-0"
-                        >
-                          <span>View Details</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+                    </div>
+                  ))}
+                </div>
+              ) : catalogError && categories.length === 0 ? (
+                <div className="rounded-2xl border border-rose-200 bg-white p-10 text-center">
+                  <span className="mb-2 block text-2xl">📡</span>
+                  <h3 className="text-base font-bold text-slate-900">Couldn’t load services</h3>
+                  <p className="mt-1 text-xs text-slate-500">Please check your internet connection and try again.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLoading(true);
+                      setCatalogError(false);
+                      window.dispatchEvent(new Event("catalog-updated"));
+                    }}
+                    className="mt-4 rounded-full bg-[#007A48] px-5 py-2 text-xs font-bold text-white hover:bg-[#005f38]"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center">
+                  <span className="mb-2 block text-2xl">✨</span>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {categories.length === 0 ? "Services coming soon" : "No services here yet"}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {categories.length === 0
+                      ? "We’re updating our service list. Please check back shortly."
+                      : "Please choose another category, or contact us on WhatsApp for a quote."}
+                  </p>
+                </div>
+              )
             )}
           </div>
         </div>
@@ -1314,32 +1222,7 @@ function ServicesComponent() {
               <h4 className="font-display text-xs font-bold uppercase tracking-[0.2em] text-emerald-400 border-b border-emerald-800/40 pb-3">
                 Our Core Services
               </h4>
-              <ul className="mt-5 space-y-3 text-xs font-semibold">
-                {[
-                  { id: "house", title: "Full House Deep Clean" },
-                  { id: "kitchen", title: "Kitchen Degreasing" },
-                  { id: "bathroom", title: "Bathroom Sanitisation" },
-                  { id: "sofa", title: "Sofa & Carpet Wash" },
-                  { id: "office", title: "Office Deep Cleaning" },
-                  { id: "balcony", title: "Balcony Restoration" },
-                ].map((s) => (
-                  <li key={s.id}>
-                    <a
-                      href={
-                        s.id === "office" || s.id === "balcony"
-                          ? "/services"
-                          : `/?category=${s.id === "sofa" ? "sofa-carpet" : s.id}`
-                      }
-                      className="group flex items-center gap-1 text-slate-300 hover:text-emerald-400 transition-all duration-200"
-                    >
-                      <span className="h-1 w-1 rounded-full bg-emerald-400 scale-0 group-hover:scale-100 transition-transform duration-200 mr-1" />
-                      <span className="group-hover:translate-x-1.5 transition-transform duration-250">
-                        {s.title}
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              <CoreServicesLinks />
             </div>
 
             {/* Column 4: Contact & Support */}

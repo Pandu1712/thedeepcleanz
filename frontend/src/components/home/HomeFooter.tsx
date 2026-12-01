@@ -12,10 +12,10 @@ import {
   ArrowUp,
   Heart,
 } from "lucide-react";
-import { SERVICES } from "@/data/homeServicesData";
-
 interface HomeFooterProps {
   onOpenLocation?: () => void;
+  /** Main categories from the database (names exactly as set in the Admin dashboard) */
+  coreServices?: { id: string; title: string }[];
 }
 
 const navLinks = [
@@ -26,7 +26,7 @@ const navLinks = [
   { href: "#contact", label: "Contact" },
 ];
 
-export default function HomeFooter({ onOpenLocation }: HomeFooterProps) {
+export default function HomeFooter({ onOpenLocation, coreServices = [] }: HomeFooterProps) {
   return (
       <footer className="bg-[#00241B] text-slate-200 relative overflow-hidden border-t border-emerald-800/40">
         {/* Subtle background glow */}
@@ -102,10 +102,10 @@ export default function HomeFooter({ onOpenLocation }: HomeFooterProps) {
                 Our Core Services
               </h4>
               <ul className="mt-5 space-y-3 text-xs font-semibold">
-                {SERVICES.slice(0, 6).map((s) => (
+                {coreServices.slice(0, 6).map((s) => (
                   <li key={s.id}>
                     <a
-                      href="#services"
+                      href={`/services?category=${encodeURIComponent(s.id)}`}
                       className="group flex items-center gap-1 text-slate-300 hover:text-emerald-400 transition-all duration-200"
                     >
                       <span className="h-1 w-1 rounded-full bg-emerald-400 scale-0 group-hover:scale-100 transition-transform duration-200 mr-1" />

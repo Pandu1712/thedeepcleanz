@@ -127,5 +127,18 @@ export function startLiveSync() {
     } catch {}
   }
 
+  // Phones pause background tabs and can silently miss live messages. When the customer
+  // comes back to the tab, re-fetch so admin edits made meanwhile always show up.
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+    } else if (hiddenAt && Date.now() - hiddenAt > 10000) {
+      hiddenAt = 0;
+      notifyLiveListeners({ type: "CATALOG_UPDATED", data: { action: "resync" } });
+      notifyLiveListeners({ type: "BOOKINGS_UPDATED", data: { action: "resync" } });
+    }
+  });
+
   connectWs();
 }
