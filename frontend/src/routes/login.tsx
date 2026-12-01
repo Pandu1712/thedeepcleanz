@@ -291,7 +291,7 @@ function LoginComponent() {
   };
 
   return (
-    <div className="flex min-h-screen text-white font-sans overflow-hidden bg-navy relative">
+    <div className="flex min-h-[100dvh] md:h-[100dvh] overflow-x-hidden md:overflow-hidden text-white font-sans bg-[#00130f] relative">
       {/* Hidden Invisible Firebase reCAPTCHA Anchor */}
       <div id="login-recaptcha-container" />
 
@@ -303,7 +303,7 @@ function LoginComponent() {
 
       {/* Left Column: Visual Luxe Brand Panel */}
       <div
-        className="hidden md:flex md:w-1/2 relative flex-col justify-between p-12 overflow-hidden bg-cover bg-center"
+        className="hidden md:flex md:w-[46%] lg:w-1/2 relative flex-col justify-between p-10 lg:p-12 overflow-hidden bg-cover bg-center"
         style={{ backgroundImage: "url('/images/login-bg.png')" }}
       >
         <div className="absolute inset-0 bg-gradient-to-tr from-navy via-navy/95 to-navy/70 opacity-95" />
@@ -380,22 +380,37 @@ function LoginComponent() {
       </div>
 
       {/* Right Column: Customer Mobile OTP / Technician Form Card */}
-      <div className="w-full md:w-1/2 flex flex-col justify-center items-center p-6 sm:p-12 bg-[#001c17] relative">
-        <div className="absolute inset-0 bg-[radial-gradient(#007A48_0.08_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none opacity-20" />
-        <div className="absolute h-96 w-96 rounded-full bg-[#007A48]/15 blur-3xl pointer-events-none" />
+      {/* Scrolls on its own only when the screen is too short, so the card is never cut off */}
+      <div className="w-full md:w-[54%] lg:w-1/2 md:h-full md:overflow-y-auto bg-[#001a15] relative">
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -top-32 right-0 h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl" />
+          <div className="absolute bottom-0 -left-20 h-72 w-72 rounded-full bg-[#C89B3C]/10 blur-3xl" />
+        </div>
 
-        <div className="relative w-full max-w-md overflow-hidden rounded-3xl glass-dark p-7 sm:p-10 shadow-2xl border border-emerald-800/40 text-white animate-fade-up">
+        <div className="relative min-h-[100dvh] md:min-h-full flex flex-col justify-center px-4 py-6 sm:px-8 sm:py-10">
+        {/* Top bar: back link (+ brand on phones, where the left panel is hidden) */}
+        <div className="w-full max-w-[440px] mx-auto mb-5 flex items-center justify-between">
           <Link
             to="/"
             search={{ category: undefined, cart: undefined }}
-            className="inline-flex items-center gap-2 text-xs font-bold text-cream/60 hover:text-emerald-400 transition-colors mb-6 group"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold text-white/60 hover:text-white hover:bg-white/5 transition-colors group"
           >
-            <ArrowLeft className="h-3.5 w-3.5 group-hover:-translate-x-0.5 transition-transform" />
-            Back to Home
+            <ArrowLeft className="h-4 w-4 group-hover:-translate-x-0.5 transition-transform" />
+            Home
           </Link>
+          <div className="md:hidden flex items-center gap-2">
+            <div className="h-8 w-8 rounded-xl bg-emerald-500/15 border border-emerald-400/20 grid place-items-center">
+              <Sparkles className="h-4 w-4 text-emerald-400" />
+            </div>
+            <span className="text-sm font-extrabold tracking-tight text-white">TheDeep CleanerZ</span>
+          </div>
+        </div>
 
-          {/* Card Header */}
-          <div className="mb-6">
+        <div className="relative w-full max-w-[440px] mx-auto rounded-[28px] border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.03] p-6 sm:p-8 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.7)] backdrop-blur-xl text-white animate-fade-up">
+          <div className="pointer-events-none absolute inset-x-8 -top-px h-px bg-gradient-to-r from-transparent via-[#C89B3C]/60 to-transparent" />
+
+          {/* Card Header (the email login form shows its own "Welcome back / Create account" title) */}
+          <div className={`mb-6 ${authMode === "otp" && !MOBILE_OTP_ENABLED ? "hidden" : ""}`}>
             <h2 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-cream flex items-center gap-2.5">
               {authMode === "otp" ? (
                 MOBILE_OTP_ENABLED && otpSent ? (
@@ -443,22 +458,29 @@ function LoginComponent() {
             <>
               <CustomerEmailAuth
                 variant="dark"
+                showHeading
+                initialMode={
+                  typeof window !== "undefined" &&
+                  new URLSearchParams(window.location.search).get("mode") === "register"
+                    ? "register"
+                    : "login"
+                }
                 onSuccess={() => {
                   navigate({ to: "/my-bookings" });
                 }}
               />
 
-              <div className="mt-8 pt-5 border-t border-emerald-800/40 text-center">
+              <div className="mt-6 pt-5 border-t border-white/10 text-center">
                 <button
                   type="button"
                   onClick={() => {
                     setAuthMode("staff");
                     setError("");
                   }}
-                  className="text-[11px] text-cream/50 hover:text-emerald-400 font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 mx-auto"
+                  className="text-[13px] text-white/45 hover:text-white font-medium transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
                 >
-                  <Lock className="h-3 w-3" />
-                  <span>Technician? Log in with password</span>
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Technician? Staff login</span>
                 </button>
               </div>
             </>
@@ -472,7 +494,7 @@ function LoginComponent() {
                 <form onSubmit={handleSendMobileOtp} className="space-y-4 font-sans animate-fade-in">
                   {/* Full Name Field (Optional) */}
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-wider text-cream/70 flex items-center gap-1.5 mb-1.5">
+                    <label className="text-[12.5px] font-semibold text-white/75 flex items-center gap-1.5 mb-1.5">
                       <User className="h-3.5 w-3.5 text-emerald-400" />
                       Your Name <span className="text-cream/40 font-normal">(Optional)</span>
                     </label>
@@ -487,7 +509,7 @@ function LoginComponent() {
 
                   {/* 10-Digit Phone Number Field */}
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-wider text-cream/70 flex items-center gap-1.5 mb-1.5">
+                    <label className="text-[12.5px] font-semibold text-white/75 flex items-center gap-1.5 mb-1.5">
                       <Phone className="h-3.5 w-3.5 text-emerald-400" />
                       10-Digit Mobile Number <span className="text-rose-400">*</span>
                     </label>
@@ -557,7 +579,7 @@ function LoginComponent() {
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-wider text-cream/70 flex items-center gap-1.5 mb-1.5">
+                    <label className="text-[12.5px] font-semibold text-white/75 flex items-center gap-1.5 mb-1.5">
                       <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
                       6-Digit SMS Verification Code
                     </label>
@@ -623,7 +645,7 @@ function LoginComponent() {
               )}
 
               {/* Technician Login Link (No Admin Button) */}
-              <div className="mt-8 pt-5 border-t border-emerald-800/40 text-center">
+              <div className="mt-6 pt-5 border-t border-white/10 text-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -644,7 +666,7 @@ function LoginComponent() {
             <>
               <form onSubmit={handleStaffLogin} className="space-y-4 font-sans animate-fade-in">
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-wider text-cream/70 flex items-center gap-1.5 mb-1.5">
+                  <label className="text-[12.5px] font-semibold text-white/75 flex items-center gap-1.5 mb-1.5">
                     <Mail className="h-3.5 w-3.5 text-[#C89B3C]" />
                     Technician Username / Email
                   </label>
@@ -654,12 +676,12 @@ function LoginComponent() {
                     value={staffEmail}
                     onChange={(e) => setStaffEmail(e.target.value)}
                     placeholder="technician@thedeepcleanerz.com"
-                    className="w-full rounded-xl border border-emerald-800/50 bg-black/40 px-4 py-3 text-xs text-white placeholder:text-slate-500 outline-none focus:border-[#C89B3C] transition-all font-semibold"
+                    className="w-full h-12 rounded-xl border border-white/10 bg-white/[0.06] px-4 text-base sm:text-[15px] text-white placeholder:text-white/30 outline-none transition-all hover:border-white/20 focus:border-[#C89B3C]/70 focus:ring-4 focus:ring-[#C89B3C]/10"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-wider text-cream/70 flex items-center gap-1.5 mb-1.5">
+                  <label className="text-[12.5px] font-semibold text-white/75 flex items-center gap-1.5 mb-1.5">
                     <Lock className="h-3.5 w-3.5 text-[#C89B3C]" />
                     Technician Password
                   </label>
@@ -670,7 +692,7 @@ function LoginComponent() {
                       value={staffPassword}
                       onChange={(e) => setStaffPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full rounded-xl border border-emerald-800/50 bg-black/40 pl-4 pr-10 py-3 text-xs text-white placeholder:text-slate-500 outline-none focus:border-[#C89B3C] transition-all font-semibold"
+                      className="w-full h-12 rounded-xl border border-white/10 bg-white/[0.06] pl-4 pr-11 text-base sm:text-[15px] text-white placeholder:text-white/30 outline-none transition-all hover:border-white/20 focus:border-[#C89B3C]/70 focus:ring-4 focus:ring-[#C89B3C]/10"
                     />
                     <button
                       type="button"
@@ -685,14 +707,14 @@ function LoginComponent() {
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full rounded-xl bg-gradient-to-r from-[#C89B3C] to-amber-500 hover:from-amber-400 hover:to-[#C89B3C] py-3.5 text-xs font-black text-navy shadow-lg active:scale-[0.98] transition-all cursor-pointer font-sans uppercase tracking-wider mt-2"
+                  className="w-full h-12 rounded-xl bg-gradient-to-r from-[#C89B3C] to-amber-500 hover:from-amber-400 hover:to-[#C89B3C] text-[15px] font-bold text-[#1a1305] shadow-lg active:scale-[0.99] transition-all cursor-pointer mt-2"
                 >
                   {isLoading ? "Signing In..." : "Log In as Technician"}
                 </button>
               </form>
 
               {/* Back to Customer Mobile OTP Login */}
-              <div className="mt-8 pt-5 border-t border-emerald-800/40 text-center">
+              <div className="mt-6 pt-5 border-t border-white/10 text-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -710,13 +732,13 @@ function LoginComponent() {
             </>
           )}
 
-          {/* Card Footer Security Badge */}
-          <div className="mt-6 pt-4 border-t border-emerald-800/30 text-center">
-            <div className="flex justify-center items-center gap-1.5 text-[9px] text-cream/40 font-bold uppercase tracking-wider">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>{MOBILE_OTP_ENABLED ? "Secure 256-Bit Encrypted OTP Gateway" : "Secure Encrypted Login"}</span>
-            </div>
-          </div>
+        </div>
+
+        {/* Trust line under the card */}
+        <div className="w-full max-w-[440px] mx-auto mt-5 flex items-center justify-center gap-1.5 text-[12px] text-white/35">
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400/70" />
+          <span>{MOBILE_OTP_ENABLED ? "Secure 256-bit encrypted OTP gateway" : "Your details are encrypted and kept private"}</span>
+        </div>
         </div>
       </div>
     </div>

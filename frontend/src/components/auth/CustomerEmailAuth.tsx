@@ -1,5 +1,20 @@
-import { useState } from "react";
-import { Eye, EyeOff, Loader2, Mail, Lock, User, Phone, KeyRound, ArrowLeft } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import {
+  Eye,
+  EyeOff,
+  Loader2,
+  Mail,
+  Lock,
+  User,
+  Phone,
+  KeyRound,
+  ArrowLeft,
+  ArrowRight,
+  Gift,
+  ShieldCheck,
+  AlertCircle,
+  CheckCircle2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { ADMIN_API_URL } from "@/api/admin-api";
 
@@ -48,6 +63,8 @@ type Props = {
   /** "dark" for the full login page, "light" for checkout / booking pop-ups */
   variant?: "dark" | "light";
   initialMode?: Mode;
+  /** Show the "Welcome back / Create your account" heading inside the component */
+  showHeading?: boolean;
   /** Pre-fill register fields (e.g. from the checkout form) */
   defaults?: { name?: string; email?: string; phone?: string };
   submitLabel?: string;
@@ -56,11 +73,28 @@ type Props = {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function passwordStrength(pw: string): { score: 0 | 1 | 2 | 3; label: string } {
+  if (!pw) return { score: 0, label: "" };
+  let s = 0;
+  if (pw.length >= 6) s++;
+  if (pw.length >= 10) s++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw) && /\d/.test(pw)) s++;
+  if (pw.length < 6) return { score: 1, label: "Too short" };
+  return { score: Math.min(3, Math.max(1, s)) as 1 | 2 | 3, label: s >= 3 ? "Strong" : s === 2 ? "Good" : "Fair" };
+}
+
 /**
- * Customer Email + Password authentication: Log in, Create account, Forgot password
- * (reset code sent by email). Replaces mobile OTP login while SMS OTP is switched off.
+ * Customer Email + Password authentication: Log in, Create account (email verified with a
+ * 6-digit code), Forgot password. Replaces mobile OTP login while SMS OTP is switched off.
  */
-export function CustomerEmailAuth({ variant = "light", initialMode = "login", defaults, submitLabel, onSuccess }: Props) {
+export function CustomerEmailAuth({
+  variant = "light",
+  initialMode = "login",
+  showHeading = false,
+  defaults,
+  submitLabel,
+  onSuccess,
+}: Props) {
   const dark = variant === "dark";
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState(defaults?.email || "");
@@ -69,6 +103,7 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
   const [name, setName] = useState(defaults?.name || "");
   const [phone, setPhone] = useState((defaults?.phone || "").replace(/\D/g, "").slice(-10));
   const [referralCode, setReferralCode] = useState("");
+  const [showReferral, setShowReferral] = useState(false);
   const [signupCodeSent, setSignupCodeSent] = useState(false);
   const [signupCode, setSignupCode] = useState("");
   const [resetCodeSent, setResetCodeSent] = useState(false);
@@ -77,29 +112,44 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
 
+  // ---------- design tokens (dark = login page, light = pop-ups) ----------
   const c = {
-    label: dark
-      ? "text-[10px] font-black uppercase tracking-wider text-cream/70 flex items-center gap-1.5 mb-1.5"
-      : "text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-1",
+    heading: dark ? "text-[26px] sm:text-[28px] font-extrabold tracking-tight text-white" : "text-xl font-extrabold tracking-tight text-[#002A22]",
+    sub: dark ? "text-[13px] text-white/60 mt-1" : "text-xs text-slate-500 mt-1",
+    label: dark ? "block text-[12.5px] font-semibold text-white/75 mb-1.5" : "block text-xs font-semibold text-slate-600 mb-1.5",
+    optional: dark ? "font-normal text-white/40" : "font-normal text-slate-400",
+    fieldWrap: "relative",
+    fieldIcon: dark
+      ? "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-white/35 peer-focus:text-emerald-400 transition-colors"
+      : "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-slate-400 peer-focus:text-emerald-700 transition-colors",
+    // 16px text on phones stops iOS from zooming into the field
     input: dark
-      ? "w-full rounded-xl border border-emerald-800/50 bg-black/40 px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 transition-all font-semibold"
-      : "w-full rounded-xl border border-slate-200 bg-[#F8FAF9] px-3 py-2.5 text-sm font-semibold text-[#002A22] outline-none focus:border-emerald-600 transition-all",
-    icon: dark ? "h-3.5 w-3.5 text-emerald-400" : "h-3.5 w-3.5 text-emerald-700",
+      ? "peer w-full h-12 rounded-xl border border-white/10 bg-white/[0.06] pl-11 pr-4 text-base sm:text-[15px] text-white placeholder:text-white/30 outline-none transition-all hover:border-white/20 focus:border-emerald-400/70 focus:bg-white/[0.09] focus:ring-4 focus:ring-emerald-400/10"
+      : "peer w-full h-11 rounded-xl border border-slate-200 bg-white pl-11 pr-4 text-base sm:text-sm text-[#002A22] placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/10",
+    codeInput: dark
+      ? "w-full h-14 rounded-xl border border-emerald-400/40 bg-emerald-400/[0.06] text-center text-2xl font-bold tracking-[0.55em] pl-[0.55em] text-white placeholder:text-white/20 outline-none focus:border-emerald-400 focus:ring-4 focus:ring-emerald-400/15 font-mono"
+      : "w-full h-12 rounded-xl border border-emerald-600/40 bg-emerald-50/50 text-center text-xl font-bold tracking-[0.5em] pl-[0.5em] text-[#002A22] placeholder:text-slate-300 outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/10 font-mono",
     primary: dark
-      ? "w-full rounded-xl bg-gradient-to-r from-emerald-600 to-[#007A48] hover:from-emerald-500 hover:to-emerald-600 py-3.5 text-xs font-extrabold text-white shadow-lg shadow-emerald-900/40 active:scale-[0.98] transition-all disabled:opacity-50 flex justify-center items-center gap-2 cursor-pointer uppercase tracking-wider"
-      : "w-full py-3 rounded-xl bg-[#0B6B46] hover:bg-[#084F34] text-white text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-md disabled:opacity-50 flex justify-center items-center gap-2",
+      ? "group relative w-full h-12 overflow-hidden rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 text-[15px] font-bold text-white shadow-[0_10px_30px_-10px_rgba(16,185,129,0.6)] transition-all hover:from-emerald-400 hover:to-emerald-500 active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none flex items-center justify-center gap-2 cursor-pointer"
+      : "group w-full h-11 rounded-xl bg-[#0B6B46] hover:bg-[#095a3b] text-sm font-bold text-white shadow-md transition-all active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none flex items-center justify-center gap-2 cursor-pointer",
     link: dark
-      ? "text-xs text-emerald-400 hover:text-emerald-300 font-bold cursor-pointer"
-      : "text-xs text-emerald-700 hover:underline font-bold cursor-pointer",
-    muted: dark ? "text-[11px] text-cream/60" : "text-[11px] text-slate-500",
-    error: dark
-      ? "rounded-2xl bg-rose-500/15 border border-rose-500/30 p-3 text-xs font-semibold text-rose-300 text-center"
-      : "rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700 font-medium",
-    info: dark
-      ? "rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs font-semibold text-emerald-300 text-center"
-      : "rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs text-emerald-800 font-medium",
-    tabs: dark ? "flex rounded-xl bg-black/30 p-1 text-xs font-bold text-cream/60" : "flex rounded-xl bg-slate-100 p-1 text-xs font-bold text-slate-600",
-    tabOn: dark ? "bg-emerald-700 text-white shadow" : "bg-white text-emerald-800 shadow-xs",
+      ? "text-[13px] font-semibold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
+      : "text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer disabled:opacity-50",
+    muted: dark ? "text-[13px] text-white/50" : "text-xs text-slate-500",
+    tabs: dark
+      ? "grid grid-cols-2 rounded-xl bg-white/[0.06] border border-white/10 p-1"
+      : "grid grid-cols-2 rounded-xl bg-slate-100 p-1",
+    tab: dark ? "h-10 rounded-lg text-sm font-semibold transition-all cursor-pointer" : "h-9 rounded-lg text-xs font-bold transition-all cursor-pointer",
+    tabOn: dark ? "bg-white text-[#00261d] shadow-sm" : "bg-white text-emerald-800 shadow-sm",
+    tabOff: dark ? "text-white/60 hover:text-white" : "text-slate-500 hover:text-slate-800",
+    alertError: dark
+      ? "flex items-start gap-2.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3.5 py-3 text-[13px] text-rose-200"
+      : "flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700",
+    alertInfo: dark
+      ? "flex items-start gap-2.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-3 text-[13px] text-emerald-100"
+      : "flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800",
+    eye: dark ? "text-white/40 hover:text-white" : "text-slate-400 hover:text-emerald-700",
+    divider: dark ? "border-white/10" : "border-slate-100",
   };
 
   const switchMode = (m: Mode) => {
@@ -129,6 +179,7 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
     await onSuccess(user, token);
   };
 
+  // ---------------- actions (unchanged behaviour) ----------------
   const handleLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setError("");
@@ -138,7 +189,7 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
     setLoading(true);
     try {
       const { res, data } = await postJson("/api/auth/login", { emailOrPhone: id, password });
-      if (!res.ok) throw new Error(data?.error || "Incorrect email or password.");
+      if (!res.ok) throw new Error(data?.error === "Invalid credentials." ? "Incorrect email or password." : data?.error || "Incorrect email or password.");
       if (data?.role === "admin") throw new Error("This is an administrator account. Please log in from the Admin portal (/admin).");
       if (data?.role === "technician") throw new Error("This is a staff account. Please log in from the Technician portal (/technician).");
       if (!data?.token || !data?.user) throw new Error("Login failed. Please try again.");
@@ -169,7 +220,7 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
       }
       setSignupCodeSent(true);
       setSignupCode("");
-      setInfo(`We sent a 6-digit code to ${cleanEmail}. Enter it below to create your account (check spam too).`);
+      setInfo(`We've sent a 6-digit code to ${cleanEmail}. It may take a minute — check your spam folder too.`);
     } catch (err: any) {
       setError(err?.message || "Could not send verification code.");
     } finally {
@@ -233,7 +284,7 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
       const { res, data } = await postJson("/api/auth/forgot-password/send-otp", { email: cleanEmail });
       if (!res.ok) throw new Error(data?.error || "Could not send reset code.");
       setResetCodeSent(true);
-      setInfo("If an account exists for this email, a 6-digit reset code has been sent. Please check your inbox (and spam folder).");
+      setInfo("If an account exists for this email, we've sent a 6-digit reset code. Check your inbox and spam folder.");
     } catch (err: any) {
       setError(err?.message || "Could not send reset code.");
     } finally {
@@ -255,7 +306,6 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
         newPassword: password,
       });
       if (!res.ok) throw new Error(data?.error || "Could not reset password.");
-      // Log straight in with the new password
       const login = await postJson("/api/auth/login", { emailOrPhone: cleanEmail, password });
       if (login.res.ok && login.data?.token && login.data?.user && login.data?.role === "user") {
         await finish(login.data.token, login.data.user, "Password updated. You are now logged in!");
@@ -270,40 +320,25 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
     }
   };
 
-  const passwordField = (label: string, autoComplete: string) => (
+  // ---------------- small building blocks ----------------
+  // Plain helper (NOT a component): a component defined inside render would remount the
+  // inputs on every keystroke and the field would lose focus after each letter.
+  const field = (label: string, icon: ReactNode, children: ReactNode, optional = false) => (
     <div>
       <label className={c.label}>
-        <Lock className={c.icon} />
-        {label} <span className="text-rose-400">*</span>
+        {label} {optional && <span className={c.optional}>(optional)</span>}
       </label>
-      <div className="relative">
-        <input
-          type={showPassword ? "text" : "password"}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder={mode === "login" ? "Your password" : "At least 6 characters"}
-          autoComplete={autoComplete}
-          className={`${c.input} pr-10`}
-        />
-        <button
-          type="button"
-          onClick={() => setShowPassword((s) => !s)}
-          className={`absolute right-3 top-1/2 -translate-y-1/2 p-1 ${dark ? "text-cream/40 hover:text-emerald-400" : "text-slate-400 hover:text-emerald-700"}`}
-          aria-label={showPassword ? "Hide password" : "Show password"}
-        >
-          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-        </button>
+      <div className={c.fieldWrap}>
+        {children}
+        {icon}
       </div>
     </div>
   );
 
-  const emailField = (
-    <div>
-      <label className={c.label}>
-        <Mail className={c.icon} />
-        Email Address <span className="text-rose-400">*</span>
-      </label>
-      <input
+  const emailInput = field(
+    "Email address",
+    <Mail className={c.fieldIcon} />,
+    <input
         type="email"
         value={email}
         onChange={(e) => {
@@ -315,52 +350,167 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
             setInfo("");
           }
         }}
-        placeholder="yourname@gmail.com"
+        placeholder="you@example.com"
         autoComplete="email"
+        inputMode="email"
         className={c.input}
+      />,
+  );
+
+  const passwordInput = (label: string, autoComplete: string, withStrength = false) => {
+    const strength = passwordStrength(password);
+    return (
+      <div>
+        {field(
+          label,
+          <Lock className={c.fieldIcon} />,
+          <>
+          <input
+            type={showPassword ? "text" : "password"}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={mode === "login" ? "Enter your password" : "At least 6 characters"}
+            autoComplete={autoComplete}
+            className={`${c.input} pr-11`}
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((s) => !s)}
+            className={`absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 grid place-items-center rounded-lg ${c.eye}`}
+            aria-label={showPassword ? "Hide password" : "Show password"}
+          >
+            {showPassword ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
+          </button>
+          </>,
+        )}
+        {withStrength && password && (
+          <div className="mt-2 flex items-center gap-2">
+            <div className="flex flex-1 gap-1">
+              {[1, 2, 3].map((i) => (
+                <span
+                  key={i}
+                  className={`h-1 flex-1 rounded-full transition-colors ${
+                    strength.score >= i
+                      ? strength.score === 1
+                        ? "bg-rose-400"
+                        : strength.score === 2
+                          ? "bg-amber-400"
+                          : "bg-emerald-400"
+                      : dark
+                        ? "bg-white/10"
+                        : "bg-slate-200"
+                  }`}
+                />
+              ))}
+            </div>
+            <span className={`text-[11px] font-semibold ${dark ? "text-white/50" : "text-slate-500"}`}>{strength.label}</span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const codeInput = (value: string, onChange: (v: string) => void, label: string) => (
+    <div>
+      <label className={c.label}>{label}</label>
+      <input
+        type="text"
+        inputMode="numeric"
+        maxLength={6}
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        placeholder="000000"
+        autoComplete="one-time-code"
+        autoFocus
+        className={c.codeInput}
       />
     </div>
   );
 
+  const submitButton = (busyText: string, text: string) => (
+    <button type="submit" disabled={loading} className={c.primary}>
+      {loading ? (
+        <>
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {busyText}
+        </>
+      ) : (
+        <>
+          {text}
+          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+        </>
+      )}
+    </button>
+  );
+
+  const headings: Record<Mode, { title: string; sub: string }> = {
+    login: { title: "Welcome back", sub: "Log in to book and manage your cleanings." },
+    register: signupCodeSent
+      ? { title: "Verify your email", sub: `Enter the code we sent to ${email.trim().toLowerCase()}.` }
+      : { title: "Create your account", sub: "It takes less than a minute." },
+    forgot: resetCodeSent
+      ? { title: "Set a new password", sub: "Enter the code from your email and choose a new password." }
+      : { title: "Reset your password", sub: "We'll email you a 6-digit code." },
+  };
+
   return (
-    <div className="space-y-4 font-sans">
-      {mode !== "forgot" && (
-        <div className={c.tabs}>
-          <button
-            type="button"
-            onClick={() => switchMode("login")}
-            className={`flex-1 py-2 rounded-lg transition-all cursor-pointer ${mode === "login" ? c.tabOn : ""}`}
-          >
-            Log In
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMode("register")}
-            className={`flex-1 py-2 rounded-lg transition-all cursor-pointer ${mode === "register" ? c.tabOn : ""}`}
-          >
-            Create Account
-          </button>
+    <div className="font-sans">
+      {showHeading && (
+        <div className="mb-6">
+          <h2 className={c.heading}>{headings[mode].title}</h2>
+          <p className={c.sub}>{headings[mode].sub}</p>
         </div>
       )}
 
-      {error && <div className={c.error}>{error}</div>}
-      {info && <div className={c.info}>{info}</div>}
-
-      {mode === "login" && (
-        <form onSubmit={handleLogin} className="space-y-4">
-          {emailField}
-          {passwordField("Password", "current-password")}
-          <div className="text-right -mt-2">
-            <button type="button" onClick={() => switchMode("forgot")} className={c.link}>
-              Forgot password?
+      {mode !== "forgot" && !(mode === "register" && signupCodeSent) && (
+        <div className={`${c.tabs} mb-5`} role="tablist">
+          {(["login", "register"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => switchMode(m)}
+              className={`${c.tab} ${mode === m ? c.tabOn : c.tabOff}`}
+            >
+              {m === "login" ? "Log in" : "Create account"}
             </button>
+          ))}
+        </div>
+      )}
+
+      {(error || info) && (
+        <div className="mb-4 space-y-2" aria-live="polite">
+          {error && (
+            <div className={c.alertError}>
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+          {info && !error && (
+            <div className={c.alertInfo}>
+              <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{info}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ---------------- LOG IN ---------------- */}
+      {mode === "login" && (
+        <form onSubmit={handleLogin} className="space-y-4" noValidate>
+          {emailInput}
+          <div>
+            {passwordInput("Password", "current-password")}
+            <div className="mt-2 text-right">
+              <button type="button" onClick={() => switchMode("forgot")} className={c.link}>
+                Forgot password?
+              </button>
+            </div>
           </div>
-          <button type="submit" disabled={loading} className={c.primary}>
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {loading ? "Logging in..." : submitLabel || "Log In"}
-          </button>
+          {submitButton("Logging in...", submitLabel || "Log in")}
           <p className={`${c.muted} text-center`}>
-            New here?{" "}
+            New to TheDeep CleanerZ?{" "}
             <button type="button" onClick={() => switchMode("register")} className={c.link}>
               Create an account
             </button>
@@ -368,151 +518,119 @@ export function CustomerEmailAuth({ variant = "light", initialMode = "login", de
         </form>
       )}
 
-      {mode === "register" && (
-        <form onSubmit={handleRegister} className="space-y-4">
-          <div>
-            <label className={c.label}>
-              <User className={c.icon} />
-              Full Name <span className="text-rose-400">*</span>
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Prasanna Kumar"
-              autoComplete="name"
-              className={c.input}
-            />
-          </div>
-          {emailField}
-          <div>
-            <label className={c.label}>
-              <Phone className={c.icon} />
-              Mobile Number <span className="text-rose-400">*</span>
-            </label>
-            <input
-              type="tel"
-              inputMode="numeric"
-              maxLength={10}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
-              placeholder="10-digit mobile (for booking updates)"
-              autoComplete="tel"
-              className={c.input}
-            />
-          </div>
-          {passwordField("Create Password", "new-password")}
-          <div>
-            <label className={c.label}>
-              <KeyRound className={c.icon} />
-              Referral Code <span className={dark ? "text-cream/40 font-normal" : "text-slate-400 font-normal"}>(Optional)</span>
-            </label>
-            <input
-              type="text"
-              value={referralCode}
-              onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-              placeholder="e.g. CLEAN-RAVI1234"
-              className={c.input}
-            />
-          </div>
-          {signupCodeSent && (
-            <div>
-              <label className={c.label}>
-                <KeyRound className={c.icon} />
-                Email Verification Code <span className="text-rose-400">*</span>
-              </label>
+      {/* ---------------- CREATE ACCOUNT ---------------- */}
+      {mode === "register" && !signupCodeSent && (
+        <form onSubmit={handleRegister} className="space-y-4" noValidate>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {field(
+              "Full name",
+              <User className={c.fieldIcon} />,
               <input
                 type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                autoComplete="name"
+                className={c.input}
+              />,
+            )}
+            {field(
+              "Mobile number",
+              <Phone className={c.fieldIcon} />,
+              <input
+                type="tel"
                 inputMode="numeric"
-                maxLength={6}
-                value={signupCode}
-                onChange={(e) => setSignupCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="• • • • • •"
-                autoComplete="one-time-code"
+                maxLength={10}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                placeholder="10-digit mobile"
+                autoComplete="tel-national"
+                className={c.input}
+              />,
+            )}
+          </div>
+          {emailInput}
+          {passwordInput("Create password", "new-password", true)}
+
+          {showReferral ? (
+            field(
+              "Referral code",
+              <Gift className={c.fieldIcon} />,
+              <input
+                type="text"
+                value={referralCode}
+                onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                placeholder="e.g. CLEAN-RAVI1234"
                 autoFocus
-                className={`${c.input} text-center tracking-[0.4em] font-mono`}
-              />
-              <div className="flex items-center justify-between mt-1.5">
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => {
-                    setSignupCodeSent(false);
-                    setSignupCode("");
-                    setInfo("");
-                  }}
-                  className={c.link}
-                >
-                  Change details
-                </button>
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() =>
-                    sendSignupCode(name.trim(), email.trim().toLowerCase(), phone.replace(/\D/g, ""))
-                  }
-                  className={c.link}
-                >
-                  Resend code
-                </button>
-              </div>
-            </div>
+                className={c.input}
+              />,
+              true,
+            )
+          ) : (
+            <button type="button" onClick={() => setShowReferral(true)} className={`${c.link} inline-flex items-center gap-1.5`}>
+              <Gift className="h-3.5 w-3.5" /> Have a referral code?
+            </button>
           )}
-          <button type="submit" disabled={loading} className={c.primary}>
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {loading
-              ? signupCodeSent
-                ? "Creating account..."
-                : "Sending code..."
-              : signupCodeSent
-                ? "Verify & Create Account"
-                : "Send Verification Code"}
-          </button>
+
+          {submitButton("Sending code...", "Continue")}
+          <p className={`${c.muted} text-center flex items-center justify-center gap-1.5`}>
+            <ShieldCheck className="h-3.5 w-3.5" /> We'll email you a code to verify your address.
+          </p>
         </form>
       )}
 
+      {mode === "register" && signupCodeSent && (
+        <form onSubmit={handleRegister} className="space-y-4" noValidate>
+          {codeInput(signupCode, setSignupCode, "6-digit verification code")}
+          {submitButton("Creating account...", "Verify & create account")}
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setSignupCodeSent(false);
+                setSignupCode("");
+                setInfo("");
+              }}
+              className={`${c.link} inline-flex items-center gap-1`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Edit details
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => sendSignupCode(name.trim(), email.trim().toLowerCase(), phone.replace(/\D/g, ""))}
+              className={c.link}
+            >
+              Resend code
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* ---------------- FORGOT PASSWORD ---------------- */}
       {mode === "forgot" && (
         <div className="space-y-4">
-          <button type="button" onClick={() => switchMode("login")} className={`${c.link} flex items-center gap-1`}>
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to Log In
-          </button>
           {!resetCodeSent ? (
-            <form onSubmit={handleSendResetCode} className="space-y-4">
-              <p className={c.muted}>Enter your account email. We will email you a 6-digit code to set a new password.</p>
-              {emailField}
-              <button type="submit" disabled={loading} className={c.primary}>
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {loading ? "Sending code..." : "Email Me a Reset Code"}
-              </button>
+            <form onSubmit={handleSendResetCode} className="space-y-4" noValidate>
+              {emailInput}
+              {submitButton("Sending code...", "Email me a reset code")}
             </form>
           ) : (
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div>
-                <label className={c.label}>
-                  <KeyRound className={c.icon} />
-                  6-Digit Code from Email <span className="text-rose-400">*</span>
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={resetCode}
-                  onChange={(e) => setResetCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="• • • • • •"
-                  autoComplete="one-time-code"
-                  className={`${c.input} text-center tracking-[0.4em] font-mono`}
-                />
-              </div>
-              {passwordField("New Password", "new-password")}
-              <button type="submit" disabled={loading} className={c.primary}>
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {loading ? "Saving..." : "Set New Password & Log In"}
-              </button>
+            <form onSubmit={handleResetPassword} className="space-y-4" noValidate>
+              {codeInput(resetCode, setResetCode, "6-digit code from your email")}
+              {passwordInput("New password", "new-password", true)}
+              {submitButton("Saving...", "Save & log in")}
               <button type="button" disabled={loading} onClick={() => handleSendResetCode()} className={c.link}>
-                Didn't get it? Send the code again
+                Didn't get it? Resend code
               </button>
             </form>
           )}
+          <div className={`pt-4 border-t ${c.divider}`}>
+            <button type="button" onClick={() => switchMode("login")} className={`${c.link} inline-flex items-center gap-1`}>
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to log in
+            </button>
+          </div>
         </div>
       )}
     </div>

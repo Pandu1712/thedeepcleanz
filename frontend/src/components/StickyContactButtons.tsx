@@ -56,10 +56,12 @@ export default function StickyContactButtons({
   const location = useLocation();
   const currentPath = location?.pathname || "";
 
-  // Hide on Admin and Technician control portals
+  // Hide on Admin and Technician control portals, and on the login page
+  // (on phones the floating buttons covered the "Continue" / "Log in" buttons)
   if (
     currentPath.startsWith("/admin") ||
-    currentPath.startsWith("/technician")
+    currentPath.startsWith("/technician") ||
+    currentPath.startsWith("/login")
   ) {
     return null;
   }
