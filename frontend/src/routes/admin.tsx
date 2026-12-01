@@ -66,6 +66,13 @@ import {
   ExternalLink,
   KeyRound,
   ShieldCheck,
+  ChevronDown,
+  Folder,
+  FolderOpen,
+  Info,
+  ImageIcon,
+  IndianRupee,
+  ClipboardList,
 } from "lucide-react";
 
 import {
@@ -792,6 +799,14 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   const [catPricingMode, setCatPricingMode] = useState<"fixed" | "custom_quote">("fixed");
   const [imageInputMode, setImageInputMode] = useState<"url" | "upload">("url");
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [catSearch, setCatSearch] = useState("");
+  const [svcSearch, setSvcSearch] = useState("");
+  const [collapsedSvcCats, setCollapsedSvcCats] = useState<string[]>([]);
+  const [svcIncEditIdx, setSvcIncEditIdx] = useState<number | null>(null);
+  const [svcIncEditVal, setSvcIncEditVal] = useState("");
+  const [showPlanForm, setShowPlanForm] = useState(false);
+  const [customizedSearch, setCustomizedSearch] = useState("");
+  const [collapsedCats, setCollapsedCats] = useState<string[]>([]);
 
   // Customized Clean states
   const [activeCustomizedId, setActiveCustomizedId] = useState("");
@@ -1695,6 +1710,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   };
 
   const selectCustomized = (s: any) => {
+    resetServiceDrafts();
     setActiveCustomizedId(s.id);
     setCustomizedTitle(s.title);
     setCustomizedPrice(s.price);
@@ -1705,6 +1721,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   };
 
   const triggerAddCustomized = () => {
+    resetServiceDrafts();
     const tempId = `new-${Date.now()}`;
     setActiveCustomizedId(tempId);
     setCustomizedTitle("");
@@ -1720,6 +1737,14 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     e?.preventDefault();
     if (!customizedTitle.trim()) {
       toast.error("Please enter a name.");
+      return;
+    }
+    if (newPlanName.trim() || (showPlanForm && (newPlanPrice > 0 || newPlanIncItems.length > 0))) {
+      toast.error(
+        editingPlanIdx !== null
+          ? "You are editing a plan — click “Update plan” (or Cancel) first, then save."
+          : "You have a plan that isn't added yet — click “Add plan” (or Cancel) first, then save.",
+      );
       return;
     }
 
@@ -1755,7 +1780,8 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   };
 
   const handleDeleteCustomized = async (id: string) => {
-    if (!window.confirm("Are you sure you want to delete this customized clean service?")) return;
+    const itemName = customizedServices.find((x) => x.id === id)?.title || "this item";
+    if (!window.confirm(`Delete "${itemName}"?\n\nCustomers will no longer see it in Customized Clean. This cannot be undone.`)) return;
     try {
       await deleteCustomizedService(id);
       setCustomizedServices((prev) => prev.filter((item) => item.id !== id));
@@ -1797,7 +1823,28 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     setImageInputMode("url");
   };
 
+  // Half-typed plan / Q&A drafts must not leak from one service into the next one.
+  const resetServiceDrafts = () => {
+    setEditingPlanIdx(null);
+    setNewPlanName("");
+    setNewPlanPrice(0);
+    setNewPlanDuration("");
+    setNewPlanDesc("");
+    setNewPlanIncludes("");
+    setNewPlanExcludes("");
+    setNewPlanIncItems([]);
+    setNewPlanExcItems([]);
+    setEditingIncIdx(null);
+    setEditingExcIdx(null);
+    setEditingPrecautionIdx(null);
+    setNewPrecautionTitle("");
+    setNewPrecautionDesc("");
+    setSvcIncEditIdx(null);
+    setShowPlanForm(false);
+  };
+
   const selectService = (s: any) => {
+    resetServiceDrafts();
     setActiveServiceId(s.id);
     setSvcCatId(s.categoryId);
     setSvcTitle(s.title);
@@ -2070,12 +2117,20 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   };
 
   const handleDeleteCategory = async (id: string) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this category? All services within it will also be deleted.",
-      )
-    )
-      return;
+    const target = categories.find((c) => c.id === id);
+    const svcCount = services.filter((s) => s.categoryId === id).length;
+    const subCount = categories.filter((c) => c.parentId === id).length;
+    const lines = [`Delete "${target?.title || "this category"}"?`, ""];
+    lines.push(
+      svcCount > 0
+        ? `• ${svcCount} service${svcCount > 1 ? "s" : ""} inside it will be DELETED permanently.`
+        : "• It has no services.",
+    );
+    if (subCount > 0) {
+      lines.push(`• Its ${subCount} sub-categor${subCount > 1 ? "ies" : "y"} will NOT be deleted — they become main categories.`);
+    }
+    lines.push("", "This cannot be undone.");
+    if (!confirm(lines.join("\n"))) return;
     try {
       await deleteCategory(id);
       setCategories((prev) => prev.filter((c) => c.id !== id));
@@ -2092,25 +2147,43 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     }
   };
 
-  const triggerAddCategory = () => {
+  // Opens a blank editor. No parentId = new MAIN category; parentId = new SUB-category inside it.
+  // (Previously "+ Main" silently created a sub-category if a sub-category was selected last.)
+  const startNewCategory = (parentId?: string) => {
     const tempId = `new-${Date.now()}`;
     setActiveCategoryId(tempId);
     setCatTitle("");
     setCatTagline("");
-    setCatEmoji("✨");
+    setCatEmoji(parentId ? "✨" : "🏠");
     setCatImage("");
     setCatIncludes("");
     setCatIncList([]);
-    setCatPricingMode("fixed");
+    setEditingCatIncIdx(null);
+    const parent = parentId ? categories.find((c) => c.id === parentId) : undefined;
+    // A sub-category inside a custom-quote main category is custom-quote too.
+    setCatPricingMode(parent && (parent.paymentType === "custom_quote" || (parent as any).payment_type === "custom_quote") ? "custom_quote" : "fixed");
     setImageInputMode("url");
+    setCategorySubTab(parentId ? "sub" : "main");
+    setCatParentId(parentId || "");
+    if (parentId) setCollapsedCats((prev) => prev.filter((id) => id !== parentId));
     setActiveTab("categories");
+  };
 
-    if (categorySubTab === "sub") {
-      const firstParent = categories.find((c) => !c.parentId);
-      setCatParentId(firstParent ? firstParent.id : "");
+  const cancelCategoryEdit = () => {
+    if (activeCategoryId.startsWith("new-")) {
+      const parent = catParentId ? categories.find((c) => c.id === catParentId) : categories.find((c) => !c.parentId);
+      if (parent) selectCategory(parent);
+      else setActiveCategoryId("");
     } else {
-      setCatParentId("");
+      const current = categories.find((c) => c.id === activeCategoryId);
+      if (current) selectCategory(current);
     }
+  };
+
+  // "+ Add a service here" from the category editor → Services tab with this category pre-selected
+  const addServiceToCategory = (categoryId: string) => {
+    triggerAddService();
+    setSvcCatId(categoryId);
   };
 
   // CRUD Handler - Service
@@ -2122,6 +2195,19 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
     }
     if (!svcCatId) {
       toast.error("Please assign a category to this service");
+      return;
+    }
+    // Typed into the plan / Q&A boxes but never clicked "Add" → it would be silently lost.
+    if (newPlanName.trim() || (showPlanForm && (newPlanPrice > 0 || newPlanIncItems.length > 0))) {
+      toast.error(
+        editingPlanIdx !== null
+          ? "You are editing a plan — click “Update plan” (or Cancel) first, then save."
+          : "You have a plan that isn't added yet — click “Add plan” (or Cancel) first, then save.",
+      );
+      return;
+    }
+    if (newPrecautionTitle.trim() || newPrecautionDesc.trim()) {
+      toast.error("You have an after-cleaning Q&A that isn't added yet — click “Add” (or clear it) first, then save.");
       return;
     }
 
@@ -2161,12 +2247,13 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
         await refreshData(updated.id || activeServiceId);
       }
     } catch (err) {
-      toast.error("Failed to save service");
+      toast.error((err as any)?.message || "Failed to save service");
     }
   };
 
   const handleDeleteService = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this service?")) return;
+    const svcName = services.find((s) => s.id === id)?.title || "this service";
+    if (!confirm(`Delete "${svcName}"?\n\nCustomers will no longer see it. This cannot be undone.`)) return;
     try {
       await deleteService(id);
       setServices((prev) => prev.filter((s) => s.id !== id));
@@ -2188,11 +2275,12 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
       toast.success("Service deleted");
       refreshData();
     } catch (err) {
-      toast.error("Failed to delete service");
+      toast.error((err as any)?.message || "Failed to delete service");
     }
   };
 
   const triggerAddService = () => {
+    resetServiceDrafts();
     const tempId = `new-${Date.now()}`;
     setActiveServiceId(tempId);
     setSvcCatId(categories[0]?.id || "");
@@ -2370,6 +2458,274 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   }, [bookings]);
 
   const activeServicesCount = services.length;
+  // Shared plan editor for the Services and Customized Clean tabs (plain helper, not a component,
+  // so inputs keep focus). Plan state + handleAddSvcPlan already switch on the active tab.
+  const renderPlanEditor = (plans: any[], priceHidden: boolean) => {
+    const smallInputCls =
+      "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+            // Editable chip list used for plan inclusions / exclusions
+            const chipList = (
+              items: string[],
+              setItems: (fn: (prev: string[]) => string[]) => void,
+              editIdx: number | null,
+              setEditIdx: (v: number | null) => void,
+              editVal: string,
+              setEditVal: (v: string) => void,
+              tone: "in" | "out",
+            ) =>
+              items.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {items.map((item, idx) =>
+                    editIdx === idx ? (
+                      <span key={idx} className="inline-flex items-center gap-1 rounded-lg border border-[#cb9f5a] bg-white px-2 py-1">
+                        <input
+                          value={editVal}
+                          onChange={(e) => setEditVal(e.target.value)}
+                          autoFocus
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              if (editVal.trim()) setItems((prev) => prev.map((it, i) => (i === idx ? editVal.trim() : it)));
+                              setEditIdx(null);
+                            } else if (e.key === "Escape") setEditIdx(null);
+                          }}
+                          onBlur={() => {
+                            if (editVal.trim()) setItems((prev) => prev.map((it, i) => (i === idx ? editVal.trim() : it)));
+                            setEditIdx(null);
+                          }}
+                          className="w-32 border-none bg-transparent text-xs text-slate-800 outline-none"
+                        />
+                      </span>
+                    ) : (
+                      <span
+                        key={idx}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border py-1 pl-2.5 pr-1 text-xs font-medium ${
+                          tone === "in" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditIdx(idx);
+                            setEditVal(item);
+                          }}
+                          className="cursor-text"
+                          title="Click to edit"
+                        >
+                          {tone === "in" ? "✓" : "✕"} {item}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                          className="grid h-5 w-5 cursor-pointer place-items-center rounded-md opacity-60 hover:bg-white hover:opacity-100"
+                          aria-label="Remove"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ),
+                  )}
+                </div>
+              );
+    const planFormOpen = showPlanForm || editingPlanIdx !== null;
+    return (
+      <>
+                            {plans.length > 0 && (
+                              <div className="grid gap-3 lg:grid-cols-2">
+                                {plans.map((p, idx) => {
+                                  const editingThis = editingPlanIdx === idx;
+                                  return (
+                                    <div
+                                      key={idx}
+                                      className={`rounded-2xl border-2 p-4 transition-all ${editingThis ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white"}`}
+                                    >
+                                      <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                          <p className="truncate text-sm font-black text-slate-800">{p.name}</p>
+                                          <p className="mt-0.5 text-xs font-semibold text-slate-500">
+                                            {priceHidden ? "Price hidden" : `₹${Number(p.price || 0).toLocaleString("en-IN")}`}
+                                            {p.duration ? ` · ${p.duration}` : ""}
+                                          </p>
+                                        </div>
+                                        {editingThis ? (
+                                          <span className="shrink-0 rounded-full bg-[#cb9f5a]/20 px-2 py-0.5 text-[10px] font-bold text-[#7a5a22]">Editing…</span>
+                                        ) : (
+                                          <div className="flex shrink-0 gap-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                handleStartEditPlan(idx);
+                                                setShowPlanForm(true);
+                                              }}
+                                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-[#cb9f5a] hover:text-[#002a22]"
+                                            >
+                                              <Edit3 className="h-3.5 w-3.5" /> Edit
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                if (confirm(`Remove plan "${p.name}"? (Saved when you click Save changes.)`)) handleRemoveSvcPlan(idx);
+                                              }}
+                                              className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                              aria-label="Remove plan"
+                                              title="Remove plan"
+                                            >
+                                              <Trash2 className="h-3.5 w-3.5" />
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                      {p.description && <p className="mt-2 line-clamp-2 text-xs text-slate-500">{p.description}</p>}
+                                      {((p.includes || []).length > 0 || (p.excludes || []).length > 0) && (
+                                        <p className="mt-2 text-[11px] font-semibold text-slate-400">
+                                          {(p.includes || []).length} included · {(p.excludes || []).length} not included
+                                        </p>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {planFormOpen ? (
+                              <div className="space-y-4 rounded-2xl border-2 border-dashed border-[#cb9f5a]/50 bg-[#faf8f5]/60 p-4 sm:p-5">
+                                <p className="text-sm font-black text-[#002a22]">
+                                  {editingPlanIdx !== null ? `Edit plan: ${plans[editingPlanIdx]?.name || ""}` : "Add a plan"}
+                                </p>
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                  <div>
+                                    <label className="text-xs font-bold text-slate-600">
+                                      Plan name <span className="text-rose-500">*</span>
+                                    </label>
+                                    <input value={newPlanName} onChange={(e) => setNewPlanName(e.target.value)} placeholder="e.g. Premium" className={`${smallInputCls} mt-1`} />
+                                  </div>
+                                  <div>
+                                    <label className="text-xs font-bold text-slate-600">Price (₹)</label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      value={newPlanPrice || ""}
+                                      onChange={(e) => setNewPlanPrice(Number(e.target.value) || 0)}
+                                      placeholder="2999"
+                                      className={`${smallInputCls} mt-1`}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-xs font-bold text-slate-600">Duration</label>
+                                    <input value={newPlanDuration} onChange={(e) => setNewPlanDuration(e.target.value)} placeholder="e.g. 5 hours" className={`${smallInputCls} mt-1`} />
+                                  </div>
+                                </div>
+                                <div>
+                                  <label className="text-xs font-bold text-slate-600">Short description</label>
+                                  <input value={newPlanDesc} onChange={(e) => setNewPlanDesc(e.target.value)} placeholder="One line about this plan" className={`${smallInputCls} mt-1`} />
+                                </div>
+                                <div className="grid gap-4 lg:grid-cols-2">
+                                  <div>
+                                    <label className="text-xs font-bold text-emerald-700">✓ Included in this plan</label>
+                                    <div className="mt-1 flex gap-2">
+                                      <input
+                                        value={newPlanIncludes}
+                                        onChange={(e) => setNewPlanIncludes(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            if (newPlanIncludes.trim()) {
+                                              setNewPlanIncItems((prev) => [...prev, newPlanIncludes.trim()]);
+                                              setNewPlanIncludes("");
+                                            }
+                                          }
+                                        }}
+                                        placeholder="e.g. Fan cleaning"
+                                        className={smallInputCls}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (newPlanIncludes.trim()) {
+                                            setNewPlanIncItems((prev) => [...prev, newPlanIncludes.trim()]);
+                                            setNewPlanIncludes("");
+                                          }
+                                        }}
+                                        className="grid w-10 shrink-0 cursor-pointer place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                                        aria-label="Add included point"
+                                      >
+                                        <Plus className="h-4 w-4" />
+                                      </button>
+                                    </div>
+                                    {chipList(newPlanIncItems, setNewPlanIncItems, editingIncIdx, setEditingIncIdx, editIncVal, setEditIncVal, "in")}
+                                  </div>
+                                  <div>
+                                    <label className="text-xs font-bold text-rose-700">✕ Not included</label>
+                                    <div className="mt-1 flex gap-2">
+                                      <input
+                                        value={newPlanExcludes}
+                                        onChange={(e) => setNewPlanExcludes(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            if (newPlanExcludes.trim()) {
+                                              setNewPlanExcItems((prev) => [...prev, newPlanExcludes.trim()]);
+                                              setNewPlanExcludes("");
+                                            }
+                                          }
+                                        }}
+                                        placeholder="e.g. Wall painting"
+                                        className={smallInputCls}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (newPlanExcludes.trim()) {
+                                            setNewPlanExcItems((prev) => [...prev, newPlanExcludes.trim()]);
+                                            setNewPlanExcludes("");
+                                          }
+                                        }}
+                                        className="grid w-10 shrink-0 cursor-pointer place-items-center rounded-lg bg-rose-600 text-white hover:bg-rose-700"
+                                        aria-label="Add not-included point"
+                                      >
+                                        <Plus className="h-4 w-4" />
+                                      </button>
+                                    </div>
+                                    {chipList(newPlanExcItems, setNewPlanExcItems, editingExcIdx, setEditingExcIdx, editExcVal, setEditExcVal, "out")}
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const ok = !!newPlanName.trim();
+                                      handleAddSvcPlan();
+                                      if (ok) setShowPlanForm(false);
+                                    }}
+                                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#002a22] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#003d31]"
+                                  >
+                                    <Check className="h-4 w-4 text-[#cb9f5a]" /> {editingPlanIdx !== null ? "Update plan" : "Add plan"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleCancelEditPlan();
+                                      setShowPlanForm(false);
+                                    }}
+                                    className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setShowPlanForm(true)}
+                                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 py-3.5 text-sm font-bold text-slate-500 transition-all hover:border-[#cb9f5a] hover:bg-[#faf8f5] hover:text-[#7a5a22]"
+                              >
+                                <Plus className="h-4 w-4" /> Add a plan
+                              </button>
+                            )}
+                          </>
+    );
+  };
+
   const categoriesCount = categories.length;
   const bookingsCount = bookings.length;
 
@@ -3473,2120 +3829,1946 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
           )}
 
           {/* CATEGORIES TAB CONTROLS */}
-          {activeTab === "categories" && (
-            <div className="grid gap-6 grid-cols-1 xl:grid-cols-[340px_1fr]">
-              {/* Category selector panel */}
-              <div className="rounded-3xl border border-slate-200 bg-white p-5.5 shadow-sm h-fit xl:sticky xl:top-0">
-                <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3.5">
-                  <div className="flex flex-col">
-                    <span className="text-xs font-black uppercase tracking-wider text-[#002a22]">
-                      Catalog Hierarchy
-                    </span>
-                    <span className="text-[9px] font-extrabold uppercase tracking-widest text-[#cb9f5a] mt-0.5">
-                      Main & Sub-Categories
-                    </span>
+          {activeTab === "categories" && (() => {
+            const isNewCat = activeCategoryId.startsWith("new-");
+            const isSubCat = categorySubTab === "sub";
+            const isQuoteCat = (c: AdminCategory) =>
+              c.paymentType === "custom_quote" || (c as any).payment_type === "custom_quote" || c.paymentType === "quote";
+            const mainCats = categories.filter(
+              (c) => !c.parentId || !categories.some((p) => p.id === c.parentId),
+            );
+            const subsOf = (id: string) => categories.filter((c) => c.parentId === id);
+            const svcCountOf = (id: string) => services.filter((s) => s.categoryId === id).length;
+            const totalSvcOfMain = (id: string) =>
+              svcCountOf(id) + subsOf(id).reduce((sum, sub) => sum + svcCountOf(sub.id), 0);
+            const q = catSearch.trim().toLowerCase();
+            const matches = (c: AdminCategory) => !q || (c.title || "").toLowerCase().includes(q);
+            const visibleMains = mainCats.filter((m) => matches(m) || subsOf(m.id).some(matches));
+            const parentCat = catParentId ? categories.find((c) => c.id === catParentId) : undefined;
+            const currentSubs = !isNewCat && !isSubCat ? subsOf(activeCategoryId) : [];
+            const directSvcCount = !isNewCat ? svcCountOf(activeCategoryId) : 0;
+            const emojiChoices = EMOJI_OPTIONS.includes(catEmoji) ? EMOJI_OPTIONS : [catEmoji, ...EMOJI_OPTIONS];
+            const labelCls = "block text-[13px] font-bold text-slate-700";
+            const inputCls =
+              "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+            // Plain helper (not a component) so inputs inside don't remount and lose focus.
+            const section = (num: number, title: string, hint: string, body: React.ReactNode) => (
+              <section className="grid gap-4 2xl:grid-cols-[210px_1fr] 2xl:gap-8">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
+                    {num}
+                  </span>
+                  <div>
+                    <h4 className="text-sm font-black text-[#002a22]">{title}</h4>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{hint}</p>
                   </div>
-                  <button
-                    onClick={triggerAddCategory}
-                    className="flex h-8 px-3 items-center gap-1 text-[10px] font-black uppercase tracking-wider rounded-xl bg-[#002a22] text-[#cb9f5a] border border-[#cb9f5a]/30 hover:bg-[#cb9f5a] hover:text-[#002a22] transition-all cursor-pointer shadow-sm"
-                    title="Add Main Category"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Main
-                  </button>
                 </div>
+                <div className="min-w-0 space-y-4">{body}</div>
+              </section>
+            );
+            const addInclusion = () => {
+              if (catIncludes.trim()) {
+                setCatIncList((prev) => [...prev, catIncludes.trim()]);
+                setCatIncludes("");
+              }
+            };
 
-                <div className="space-y-4 max-h-[calc(100vh-220px)] overflow-y-auto pr-1">
-                  {categories
-                    .filter((c) => !c.parentId)
-                    .map((parent) => {
-                      const subs = categories.filter((sub) => sub.parentId === parent.id);
+            return (
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[330px_1fr] 2xl:grid-cols-[360px_1fr]">
+                {/* ───────── LEFT: catalog tree ───────── */}
+                <div className="h-fit overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-0">
+                  <div className="space-y-3.5 border-b border-slate-100 p-5">
+                    <div>
+                      <h3 className="text-base font-black text-[#002a22]">Your catalog</h3>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">
+                        {mainCats.length} main · {categories.length - mainCats.length} sub-categories · {services.length} services
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => startNewCategory()}
+                      className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-4 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
+                    >
+                      <Plus className="h-4 w-4 text-[#cb9f5a]" /> New main category
+                    </button>
+
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        value={catSearch}
+                        onChange={(e) => setCatSearch(e.target.value)}
+                        placeholder="Search categories…"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
+                      />
+                      {catSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setCatSearch("")}
+                          className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          aria-label="Clear search"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* How the structure works */}
+                    <div className="flex items-center gap-1.5 rounded-xl bg-[#faf8f5] px-3 py-2 text-[11px] font-semibold text-slate-600">
+                      <Folder className="h-3.5 w-3.5 shrink-0 text-[#cb9f5a]" /> Main
+                      <ChevronRight className="h-3 w-3 text-slate-300" />
+                      <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#cb9f5a]" /> Sub-category
+                      <ChevronRight className="h-3 w-3 text-slate-300" />
+                      <Wrench className="h-3.5 w-3.5 shrink-0 text-[#cb9f5a]" /> Services
+                    </div>
+                  </div>
+
+                  <div className="max-h-[calc(100vh-330px)] min-h-[200px] space-y-2 overflow-y-auto p-3">
+                    {visibleMains.map((parent) => {
+                      const subs = subsOf(parent.id);
+                      const visibleSubs = q ? subs.filter((s) => matches(s) || matches(parent)) : subs;
+                      const isOpen = !!q || !collapsedCats.includes(parent.id);
                       const isParentActive = activeCategoryId === parent.id;
+                      const creatingHere = isNewCat && isSubCat && catParentId === parent.id;
+                      const svcTotal = totalSvcOfMain(parent.id);
 
                       return (
                         <div
                           key={parent.id}
-                          className={`rounded-2xl border transition-all duration-300 p-3.5 space-y-3.5 ${
-                            isParentActive
-                              ? "border-[#cb9f5a]/50 bg-[#cb9f5a]/5 shadow-xs border-l-4 border-l-[#cb9f5a]"
-                              : "border-slate-100 bg-[#faf8f5]/30 hover:border-slate-200"
+                          className={`rounded-2xl border transition-all ${
+                            isParentActive || creatingHere ? "border-[#cb9f5a]/60 bg-[#faf8f5]" : "border-slate-100 bg-white"
                           }`}
                         >
-                          {/* Parent Category Row */}
-                          <div className="flex items-center">
+                          <div className="flex items-center gap-1 p-1.5">
                             <button
                               type="button"
-                              onClick={() => {
-                                setCategorySubTab("main");
-                                selectCategory(parent);
-                              }}
-                              className={`flex-1 flex items-center gap-2.5 text-left border-0 cursor-pointer p-2 rounded-xl transition-all ${
-                                isParentActive
-                                  ? "bg-[#002a22] text-[#cb9f5a] shadow-xs"
-                                  : "bg-transparent text-slate-800 hover:bg-slate-100/50"
+                              onClick={() =>
+                                setCollapsedCats((prev) =>
+                                  prev.includes(parent.id) ? prev.filter((id) => id !== parent.id) : [...prev, parent.id],
+                                )
+                              }
+                              className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                              aria-label={isOpen ? "Collapse" : "Expand"}
+                              title={isOpen ? "Hide sub-categories" : "Show sub-categories"}
+                            >
+                              <ChevronDown className={`h-4 w-4 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => selectCategory(parent)}
+                              className={`flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-all ${
+                                isParentActive ? "bg-[#002a22] text-white shadow-sm" : "text-slate-800 hover:bg-slate-50"
                               }`}
                             >
-                              <span className="text-xl shrink-0">{parent.emoji || "✨"}</span>
-                              <div className="flex flex-col min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="text-xs font-black uppercase tracking-wider truncate">
-                                    {parent.title}
-                                  </span>
-                                  {(parent.paymentType === "custom_quote" || (parent as any).payment_type === "custom_quote") && (
-                                    <span className="font-extrabold text-[8px] uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded-full shrink-0">
-                                      Quote
-                                    </span>
-                                  )}
-                                </div>
-                                <span className={`text-[8px] font-black uppercase tracking-widest mt-0.5 ${isParentActive ? "text-[#cb9f5a]/70" : "text-slate-400"}`}>
-                                  Main Category
+                              <span className="text-xl leading-none">{parent.emoji || "✨"}</span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-bold">{parent.title}</span>
+                                <span className={`block text-[11px] font-medium ${isParentActive ? "text-white/60" : "text-slate-400"}`}>
+                                  {subs.length} sub · {svcTotal} service{svcTotal === 1 ? "" : "s"}
                                 </span>
-                              </div>
+                              </span>
+                              {isQuoteCat(parent) && (
+                                <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                  Quote
+                                </span>
+                              )}
                             </button>
                           </div>
 
-                          {/* Nested Sub-categories list */}
-                          <div className="pl-3.5 border-l-2 border-dashed border-[#cb9f5a]/30 space-y-2 pt-0.5">
-                            {subs.map((sub) => {
-                              const isSubActive = activeCategoryId === sub.id;
-                              return (
-                                <button
-                                  key={sub.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setCategorySubTab("sub");
-                                    selectCategory(sub);
-                                  }}
-                                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-all border cursor-pointer ${
-                                    isSubActive
-                                      ? "bg-[#002a22] text-[#cb9f5a] border-[#cb9f5a]/30 shadow-md"
-                                      : "text-slate-600 bg-white/70 hover:bg-white hover:text-[#002a22] border-slate-100 hover:border-slate-200"
-                                  }`}
-                                >
-                                  <span className={`text-[10px] ${isSubActive ? "text-[#cb9f5a]" : "text-slate-400 font-normal"}`}>↳</span>
-                                  <span className="text-base shrink-0">{sub.emoji || "✨"}</span>
-                                  <span className="flex-1 truncate">{sub.title}</span>
-                                  {(sub.paymentType === "custom_quote" || (sub as any).payment_type === "custom_quote") && (
-                                    <span className="font-extrabold text-[8px] uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded-full shrink-0">
-                                      Quote
+                          {isOpen && (
+                            <div className="ml-[22px] space-y-1 border-l-2 border-slate-100 pb-2.5 pl-3 pr-2">
+                              {visibleSubs.map((sub) => {
+                                const isSubActive = activeCategoryId === sub.id;
+                                const count = svcCountOf(sub.id);
+                                return (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => selectCategory(sub)}
+                                    className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all ${
+                                      isSubActive ? "bg-[#002a22] text-white shadow-sm" : "text-slate-700 hover:bg-white hover:shadow-xs"
+                                    }`}
+                                  >
+                                    <span className="text-base leading-none">{sub.emoji || "✨"}</span>
+                                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{sub.title}</span>
+                                    {isQuoteCat(sub) && (
+                                      <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                                        Quote
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                        isSubActive ? "bg-white/15 text-white" : "bg-slate-100 text-slate-500"
+                                      }`}
+                                      title={`${count} service${count === 1 ? "" : "s"}`}
+                                    >
+                                      {count}
                                     </span>
-                                  )}
+                                  </button>
+                                );
+                              })}
+
+                              {creatingHere && (
+                                <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-[#cb9f5a] bg-white px-3 py-2 text-[13px] font-semibold text-[#9a7432]">
+                                  <span className="text-base leading-none">{catEmoji}</span>
+                                  <span className="truncate">{catTitle.trim() || "New sub-category…"}</span>
+                                </div>
+                              )}
+
+                              {subs.length === 0 && !creatingHere && (
+                                <p className="px-3 py-1 text-[11px] italic text-slate-400">No sub-categories yet</p>
+                              )}
+
+                              {!q && (
+                                <button
+                                  type="button"
+                                  onClick={() => startNewCategory(parent.id)}
+                                  className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-[12px] font-bold text-[#9a7432] transition-all hover:bg-[#cb9f5a]/10"
+                                >
+                                  <Plus className="h-3.5 w-3.5" /> Add sub-category
                                 </button>
-                              );
-                            })}
-                            
-                            {/* Unified 'Add Sub' action block inside hierarchy */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setCategorySubTab("sub");
-                                const tempId = `new-${Date.now()}`;
-                                setActiveCategoryId(tempId);
-                                setCatTitle("");
-                                setCatTagline("");
-                                setCatEmoji("✨");
-                                setCatImage("");
-                                setCatIncludes("");
-                                setCatIncList([]);
-                                setCatPricingMode("fixed");
-                                setCatParentId(parent.id);
-                                setImageInputMode("url");
-                                setActiveTab("categories");
-                              }}
-                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#cb9f5a]/45 bg-white/50 hover:bg-[#cb9f5a]/10 hover:border-[#cb9f5a] text-[#cb9f5a] py-2 text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-3xs"
-                            >
-                              <Plus className="h-3 w-3" /> Add Sub-Category
-                            </button>
-                          </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
 
-                  {categories.length === 0 && (
-                    <div className="text-center py-4 text-xs italic text-slate-400">
-                      No categories found.
-                    </div>
-                  )}
+                    {isNewCat && !isSubCat && (
+                      <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[#cb9f5a] bg-[#faf8f5] px-4 py-3 text-sm font-bold text-[#9a7432]">
+                        <span className="text-xl leading-none">{catEmoji}</span>
+                        <span className="truncate">{catTitle.trim() || "New main category…"}</span>
+                      </div>
+                    )}
+
+                    {categories.length === 0 && !isNewCat && (
+                      <div className="px-4 py-10 text-center">
+                        <Folder className="mx-auto h-8 w-8 text-slate-300" />
+                        <p className="mt-2 text-sm font-semibold text-slate-500">No categories yet</p>
+                        <p className="text-xs text-slate-400">Click “New main category” to start.</p>
+                      </div>
+                    )}
+                    {categories.length > 0 && q && visibleMains.length === 0 && (
+                      <p className="px-4 py-8 text-center text-sm text-slate-400">No category matches “{catSearch}”.</p>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              {/* Editor panel */}
-              <div className="rounded-3xl border border-slate-200 bg-white p-6.5 shadow-sm font-sans">
-                {activeCategoryId ? (
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
-                      <div className="flex flex-col">
-                        <h3 className="font-display text-lg font-black text-[#002a22]">
-                          {activeCategoryId.startsWith("new-")
-                            ? "Add New Category"
-                            : "Edit Category Data"}
-                        </h3>
-                        {activeCategoryId.startsWith("new-") && catParentId && (
-                          <span className="text-[10px] text-[#cb9f5a] font-extrabold uppercase mt-1">
-                            Creating under: {categories.find(c => c.id === catParentId)?.title || "Unknown Parent"}
-                          </span>
-                        )}
-                        {!activeCategoryId.startsWith("new-") && catParentId && (
-                          <span className="text-[10px] text-[#cb9f5a] font-extrabold uppercase mt-1">
-                            Sub-Category of: {categories.find(c => c.id === catParentId)?.title || "Unknown Parent"}
-                          </span>
-                        )}
-                      </div>
-                      {!activeCategoryId.startsWith("new-") && (
-                        <button
-                          onClick={() => handleDeleteCategory(activeCategoryId)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-250/20 hover:bg-rose-50 px-3.5 py-2 text-xs font-black uppercase text-rose-600 transition-all cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" /> DELETE CATEGORY
-                        </button>
-                      )}
-                    </div>
-
-                    <div className={`grid gap-4 ${categorySubTab === "sub" ? "sm:grid-cols-[100px_1fr_265px]" : "sm:grid-cols-[100px_1fr]"}`}>
-                      <div>
-                        <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                          Emoji Icon
-                        </label>
-                        <select
-                          value={catEmoji}
-                          onChange={(e) => setCatEmoji(e.target.value)}
-                          className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/55 px-3 py-3 text-2xl text-center outline-none focus:border-[#cb9f5a] focus:bg-white transition-all cursor-pointer"
-                        >
-                          {EMOJI_OPTIONS.map((e) => (
-                            <option key={e} value={e}>
-                              {e}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                          Category Name
-                        </label>
-                        <input
-                          value={catTitle}
-                          onChange={(e) => setCatTitle(e.target.value)}
-                          className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/55 px-4 py-3 text-sm font-bold text-slate-800 outline-none focus:border-[#cb9f5a] focus:bg-white transition-all"
-                          placeholder={categorySubTab === "sub" ? "e.g. Furnished" : "e.g. Full House Deep Cleaning"}
-                        />
-                      </div>
-                      {categorySubTab === "sub" && (
-                        <div>
-                          <label className="text-[10px] font-black uppercase tracking-wider text-[#cb9f5a]">
-                            Belongs to Main Category *
-                          </label>
-                          <select
-                            value={catParentId}
-                            onChange={(e) => setCatParentId(e.target.value)}
-                            className="mt-2 w-full rounded-xl border border-[#cb9f5a]/40 bg-[#faf8f5] px-4 py-3 text-sm text-[#002a22] font-extrabold outline-none focus:border-[#cb9f5a] focus:bg-white transition-all cursor-pointer"
-                          >
-                            <option value="">-- Select Main Category --</option>
-                            {categories
-                              .filter((c) => !c.parentId && c.id !== activeCategoryId)
-                              .map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.emoji} {c.title}
-                                </option>
-                              ))}
-                          </select>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Category Pricing Mode */}
-                    <div className="space-y-2.5 pt-1">
-                      <div className="flex items-center justify-between">
-                        <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                          Category Pricing Mode
-                        </label>
-                        {catPricingMode === "custom_quote" && (
-                          <span className="font-extrabold text-[9px] uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full">
-                            Custom Quote Active
-                          </span>
-                        )}
-                      </div>
-                      <select
-                        value={catPricingMode}
-                        onChange={(e) => setCatPricingMode(e.target.value as "fixed" | "custom_quote")}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50/55 px-4 py-3 text-sm font-bold text-slate-800 outline-none focus:border-[#cb9f5a] focus:bg-white transition-all cursor-pointer"
-                      >
-                        <option value="fixed">💰 Fixed / Standard Pricing (Individual Service Defaults)</option>
-                        <option value="custom_quote">📋 Add a Custom Quote (Visit & Quote for all services under this)</option>
-                      </select>
-
-                      {catPricingMode === "custom_quote" && (
-                        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 text-xs animate-in fade-in duration-200">
-                          <div className="flex items-start gap-3">
-                            <span className="text-2xl shrink-0">📋</span>
-                            <div className="space-y-1.5 flex-1">
-                              <div className="font-extrabold text-amber-900 uppercase tracking-wide">
-                                Custom Quote Mode Activated for this {categorySubTab === "sub" ? "Sub-Category" : "Category"}
-                              </div>
-                              <p className="text-amber-800 leading-relaxed">
-                                All price tags & plan prices will be hidden from clients for all services under this {categorySubTab === "sub" ? "sub-category" : "category"}.
-                                Customers will see &quot;Request Free On-Site Quote&quot; with ₹0 advance.
-                                Submissions will be sent to your admin email & saved in your dashboard under Custom Quotes.
-                              </p>
-                              {affectedCatServices.length > 0 ? (
-                                <div className="mt-2 pt-2 border-t border-amber-200/80 text-amber-900 font-bold">
-                                  ⚡ Applies to {affectedCatServices.length} service{affectedCatServices.length > 1 ? "s" : ""}:{" "}
-                                  <span className="font-semibold text-amber-800">
-                                    {affectedCatServices.map((s) => s.title).join(", ")}
-                                  </span>
-                                </div>
-                              ) : (
-                                <div className="mt-2 pt-2 border-t border-amber-200/80 text-amber-800 italic text-[11px]">
-                                  No services currently attached. Any new services created under this {categorySubTab === "sub" ? "sub-category" : "category"} will automatically inherit Custom Quote mode.
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                        Tagline / Subtitle Description
-                      </label>
-                      <input
-                        value={catTagline}
-                        onChange={(e) => setCatTagline(e.target.value)}
-                        className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/55 px-4 py-3 text-sm text-slate-700 outline-none focus:border-[#cb9f5a] focus:bg-white transition-all"
-                        placeholder="e.g. Spotless sanitize layout for commercial setups"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                          Category Cover Image
-                        </label>
-                        <div className="flex gap-1.5 bg-slate-100 border border-slate-200/50 rounded-xl p-1 text-[11px] font-bold text-slate-500">
-                          <button
-                            type="button"
-                            onClick={() => setImageInputMode("url")}
-                            className={`px-3 py-1 rounded-lg transition-all ${imageInputMode === "url" ? "bg-white text-[#cb9f5a] shadow-sm border border-slate-200/30" : "hover:text-slate-800"}`}
-                          >
-                            Paste URL
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setImageInputMode("upload")}
-                            className={`px-3 py-1 rounded-lg transition-all ${imageInputMode === "upload" ? "bg-white text-[#cb9f5a] shadow-sm border border-slate-200/30" : "hover:text-slate-800"}`}
-                          >
-                            Upload File
-                          </button>
-                        </div>
-                      </div>
-
-                      {imageInputMode === "url" ? (
-                        <input
-                          value={catImage}
-                          onChange={(e) => setCatImage(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-700 outline-none focus:border-[#cb9f5a] focus:bg-white transition-all"
-                          placeholder="e.g. https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&q=80"
-                        />
-                      ) : (
-                        <div className="flex items-center gap-4">
-                          <label className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/50 hover:bg-slate-50 hover:border-[#cb9f5a]/60 transition-colors p-4 cursor-pointer relative group">
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={handleUploadImageFile}
-                              disabled={isUploadingImage}
-                              className="hidden"
-                            />
-                            {isUploadingImage ? (
-                              <div className="flex flex-col items-center gap-1.5 py-1">
-                                <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#cb9f5a] border-t-transparent" />
-                                <span className="text-xs text-slate-400 font-semibold">
-                                  Uploading to Cloudinary...
-                                </span>
-                              </div>
-                            ) : catImage ? (
-                              <div className="flex items-center gap-2 text-green-600 font-bold text-xs">
-                                <Check className="h-4.5 w-4.5" />
-                                <span className="text-slate-600">Change Uploaded Image</span>
-                              </div>
-                            ) : (
-                              <div className="flex flex-col items-center gap-1">
-                                <Plus className="h-5 w-5 text-slate-400 group-hover:text-[#cb9f5a] transition-colors" />
-                                <span className="text-xs text-slate-400 font-bold">
-                                  Choose image file
-                                </span>
-                                <span className="text-[10px] text-slate-350 italic">
-                                  Max size: 5MB
-                                </span>
-                              </div>
-                            )}
-                          </label>
-                          {catImage && (
-                            <div className="h-20 w-20 rounded-xl overflow-hidden border border-slate-200 flex-shrink-0 bg-slate-50 relative group shadow-sm">
-                              <img
-                                src={catImage}
-                                alt="Preview"
-                                className="h-full w-full object-cover"
-                              />
+                {/* ───────── RIGHT: editor ───────── */}
+                <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
+                  {activeCategoryId ? (
+                    <>
+                      {/* Header */}
+                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-6 py-5 md:px-8">
+                        <nav className="flex flex-wrap items-center gap-1 text-xs font-semibold text-slate-400">
+                          <span>Catalog</span>
+                          {isSubCat && (
+                            <>
+                              <ChevronRight className="h-3 w-3" />
                               <button
                                 type="button"
-                                onClick={() => setCatImage("")}
-                                className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity duration-200"
+                                onClick={() => parentCat && selectCategory(parentCat)}
+                                className="cursor-pointer hover:text-[#002a22] hover:underline"
                               >
-                                <Trash2 className="h-4 w-4" />
+                                {parentCat ? `${parentCat.emoji || ""} ${parentCat.title}` : "Choose a main category"}
+                              </button>
+                            </>
+                          )}
+                          <ChevronRight className="h-3 w-3" />
+                          <span className="text-slate-600">{catTitle.trim() || (isNewCat ? "New" : "Untitled")}</span>
+                        </nav>
+
+                        <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+                          <div className="flex min-w-0 items-center gap-4">
+                            <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-slate-200 bg-white text-3xl shadow-xs">
+                              {catEmoji || "✨"}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="truncate font-display text-xl font-black text-[#002a22]">
+                                  {isNewCat
+                                    ? isSubCat
+                                      ? "New sub-category"
+                                      : "New main category"
+                                    : catTitle || "Untitled"}
+                                </h3>
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                    isSubCat ? "bg-sky-50 text-sky-700 ring-1 ring-sky-200" : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                                  }`}
+                                >
+                                  {isSubCat ? "Sub-category" : "Main category"}
+                                </span>
+                                {catPricingMode === "custom_quote" && (
+                                  <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                                    Custom quote
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-500">
+                                {isSubCat
+                                  ? `Shown as an option inside “${parentCat?.title || "its main category"}”. Services are added inside it.`
+                                  : "Shown as a section on the website. It holds sub-categories and services."}
+                              </p>
+                            </div>
+                          </div>
+
+                          {!isNewCat && (
+                            <div className="flex flex-wrap gap-2">
+                              {!isSubCat && (
+                                <button
+                                  type="button"
+                                  onClick={() => startNewCategory(activeCategoryId)}
+                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-all hover:border-[#cb9f5a] hover:text-[#002a22]"
+                                >
+                                  <Plus className="h-3.5 w-3.5" /> Add sub-category
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => addServiceToCategory(activeCategoryId)}
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#cb9f5a]/40 bg-[#cb9f5a]/10 px-3.5 py-2 text-xs font-bold text-[#7a5a22] transition-all hover:bg-[#cb9f5a]/20"
+                              >
+                                <Plus className="h-3.5 w-3.5" /> Add service here
                               </button>
                             </div>
                           )}
                         </div>
-                      )}
-                    </div>
 
-                    {/* Category Inclusions Manager */}
-                    <div className="space-y-3 pt-2">
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        Inclusions (Point-by-Point)
-                      </label>
-                      
-                      <div className="flex gap-2">
-                        <input
-                          value={catIncludes}
-                          onChange={(e) => setCatIncludes(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              if (catIncludes.trim()) {
-                                setCatIncList((prev) => [...prev, catIncludes.trim()]);
-                                setCatIncludes("");
-                              }
-                            }
-                          }}
-                          className="flex-1 rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-700 outline-none focus:border-[#cb9f5a] focus:bg-white transition-all"
-                          placeholder="Type an inclusion and press enter or click '+'"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (catIncludes.trim()) {
-                              setCatIncList((prev) => [...prev, catIncludes.trim()]);
-                              setCatIncludes("");
-                            }
-                          }}
-                          className="grid h-12 w-12 place-items-center rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 transition-colors cursor-pointer"
-                        >
-                          <Plus className="h-5 w-5" />
-                        </button>
+                        {!isNewCat && (
+                          <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
+                            {!isSubCat && (
+                              <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 ring-1 ring-slate-200">
+                                <FolderOpen className="h-3.5 w-3.5 text-[#cb9f5a]" /> {currentSubs.length} sub-categor{currentSubs.length === 1 ? "y" : "ies"}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 ring-1 ring-slate-200">
+                              <Wrench className="h-3.5 w-3.5 text-[#cb9f5a]" /> {directSvcCount} service{directSvcCount === 1 ? "" : "s"} directly here
+                            </span>
+                          </div>
+                        )}
                       </div>
 
-                      {/* List of pills */}
-                      <div className="flex flex-wrap gap-2 pt-1 max-h-[180px] overflow-y-auto pr-1">
-                        {catIncList.map((inc, idx) => {
-                          const isEditing = editingCatIncIdx === idx;
-                          return (
-                            <div
-                              key={idx}
-                              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
-                                isEditing
-                                  ? "border-[#cb9f5a] bg-[#faf8f5] text-[#002a22]"
-                                  : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300"
-                              }`}
-                            >
-                              {isEditing ? (
-                                <input
-                                  value={editCatIncVal}
-                                  onChange={(e) => setEditCatIncVal(e.target.value)}
-                                  onBlur={() => {
+                      {/* Form */}
+                      <div className="space-y-8 px-6 py-7 md:px-8">
+                        {section(
+                          1,
+                          "Basic details",
+                          "Name and icon customers see on the website.",
+                          <>
+                            <div>
+                              <label className={labelCls}>
+                                Name <span className="text-rose-500">*</span>
+                              </label>
+                              <input
+                                value={catTitle}
+                                onChange={(e) => setCatTitle(e.target.value)}
+                                className={inputCls}
+                                placeholder={isSubCat ? "e.g. Furnished Home Deep Cleaning" : "e.g. Full House Deep Cleaning"}
+                              />
+                            </div>
+
+                            <div>
+                              <label className={labelCls}>Icon</label>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {emojiChoices.map((e) => (
+                                  <button
+                                    key={e}
+                                    type="button"
+                                    onClick={() => setCatEmoji(e)}
+                                    className={`grid h-10 w-10 cursor-pointer place-items-center rounded-xl text-xl transition-all ${
+                                      catEmoji === e
+                                        ? "bg-[#002a22] ring-2 ring-[#cb9f5a] ring-offset-1"
+                                        : "border border-slate-200 bg-white hover:border-[#cb9f5a] hover:bg-[#faf8f5]"
+                                    }`}
+                                    aria-label={`Use ${e} icon`}
+                                  >
+                                    {e}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {isSubCat && (
+                              <div>
+                                <label className={labelCls}>
+                                  Inside main category <span className="text-rose-500">*</span>
+                                </label>
+                                <select
+                                  value={catParentId}
+                                  onChange={(e) => setCatParentId(e.target.value)}
+                                  className={`${inputCls} cursor-pointer`}
+                                >
+                                  <option value="">— Select main category —</option>
+                                  {mainCats
+                                    .filter((c) => c.id !== activeCategoryId)
+                                    .map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {c.emoji} {c.title}
+                                      </option>
+                                    ))}
+                                </select>
+                                <p className="mt-1.5 text-xs text-slate-400">Change this to move the sub-category (and its services) to another main category.</p>
+                              </div>
+                            )}
+
+                            <div>
+                              <label className={labelCls}>
+                                Short description <span className="font-normal text-slate-400">(optional)</span>
+                              </label>
+                              <input
+                                value={catTagline}
+                                onChange={(e) => setCatTagline(e.target.value)}
+                                className={inputCls}
+                                placeholder="e.g. Complete top-to-bottom cleaning for your home"
+                              />
+                            </div>
+                          </>,
+                        )}
+
+                        <div className="border-t border-slate-100" />
+
+                        {section(
+                          2,
+                          "Pricing",
+                          isSubCat
+                            ? "How services in this sub-category are sold."
+                            : "How services in this category (and its sub-categories) are sold.",
+                          <>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              {([
+                                {
+                                  value: "fixed" as const,
+                                  icon: <IndianRupee className="h-5 w-5" />,
+                                  title: "Fixed prices",
+                                  desc: "Customers see prices and book & pay online. Each service uses its own price.",
+                                },
+                                {
+                                  value: "custom_quote" as const,
+                                  icon: <ClipboardList className="h-5 w-5" />,
+                                  title: "Custom quote",
+                                  desc: "Prices are hidden. Customers request a free on-site visit & quote (₹0 advance).",
+                                },
+                              ]).map((opt) => {
+                                const selected = catPricingMode === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => setCatPricingMode(opt.value)}
+                                    className={`relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 text-left transition-all ${
+                                      selected
+                                        ? opt.value === "fixed"
+                                          ? "border-emerald-500 bg-emerald-50/60"
+                                          : "border-amber-400 bg-amber-50/70"
+                                        : "border-slate-200 bg-white hover:border-slate-300"
+                                    }`}
+                                  >
+                                    <span
+                                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                                        selected
+                                          ? opt.value === "fixed"
+                                            ? "bg-emerald-600 text-white"
+                                            : "bg-amber-500 text-white"
+                                          : "bg-slate-100 text-slate-500"
+                                      }`}
+                                    >
+                                      {opt.icon}
+                                    </span>
+                                    <span className="min-w-0 flex-1 pr-5">
+                                      <span className="block text-sm font-black text-slate-800">{opt.title}</span>
+                                      <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{opt.desc}</span>
+                                    </span>
+                                    <span
+                                      className={`absolute right-3.5 top-3.5 grid h-5 w-5 place-items-center rounded-full border-2 ${
+                                        selected ? "border-transparent bg-[#002a22] text-white" : "border-slate-300 bg-white"
+                                      }`}
+                                    >
+                                      {selected && <Check className="h-3 w-3" />}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {catPricingMode === "custom_quote" && (
+                              <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+                                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                                <div>
+                                  {affectedCatServices.length > 0 ? (
+                                    <>
+                                      <b>Applies to {affectedCatServices.length} service{affectedCatServices.length > 1 ? "s" : ""}:</b>{" "}
+                                      {affectedCatServices.slice(0, 5).map((s) => s.title).join(", ")}
+                                      {affectedCatServices.length > 5 ? ` and ${affectedCatServices.length - 5} more` : ""}.
+                                    </>
+                                  ) : (
+                                    <>New services added here will automatically use custom quote.</>
+                                  )}{" "}
+                                  Quote requests arrive in your email and in <b>Inquiries</b>.
+                                </div>
+                              </div>
+                            )}
+                          </>,
+                        )}
+
+                        <div className="border-t border-slate-100" />
+
+                        {section(
+                          3,
+                          "Cover image",
+                          "Photo shown on the category card. Optional.",
+                          <>
+                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold text-slate-500">
+                              <button
+                                type="button"
+                                onClick={() => setImageInputMode("upload")}
+                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${imageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                              >
+                                Upload from device
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setImageInputMode("url")}
+                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${imageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                              >
+                                Paste image link
+                              </button>
+                            </div>
+
+                            <div className="flex flex-col gap-4 sm:flex-row sm:items-stretch">
+                              <div className="min-w-0 flex-1">
+                                {imageInputMode === "url" ? (
+                                  <input
+                                    value={catImage}
+                                    onChange={(e) => setCatImage(e.target.value)}
+                                    className={`${inputCls} mt-0`}
+                                    placeholder="https://…"
+                                  />
+                                ) : (
+                                  <label className="group flex h-full min-h-[96px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={handleUploadImageFile}
+                                      disabled={isUploadingImage}
+                                      className="hidden"
+                                    />
+                                    {isUploadingImage ? (
+                                      <span className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#cb9f5a] border-t-transparent" />
+                                        Uploading…
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <ImageIcon className="h-6 w-6 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
+                                        <span className="mt-1.5 text-xs font-bold text-slate-600">
+                                          {catImage ? "Choose a different image" : "Click to choose an image"}
+                                        </span>
+                                        <span className="text-[11px] text-slate-400">JPG / PNG · max 5 MB</span>
+                                      </>
+                                    )}
+                                  </label>
+                                )}
+                              </div>
+
+                              <div className="group relative h-24 w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-36">
+                                {catImage ? (
+                                  <>
+                                    <img src={catImage} alt="Cover preview" className="h-full w-full object-cover" />
+                                    <button
+                                      type="button"
+                                      onClick={() => setCatImage("")}
+                                      className="absolute right-1.5 top-1.5 grid h-7 w-7 cursor-pointer place-items-center rounded-lg bg-black/55 text-white opacity-90 transition-opacity hover:bg-rose-600"
+                                      aria-label="Remove image"
+                                      title="Remove image"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="grid h-full place-items-center text-[11px] font-semibold text-slate-400">No image</span>
+                                )}
+                              </div>
+                            </div>
+                          </>,
+                        )}
+
+                        <div className="border-t border-slate-100" />
+
+                        {section(
+                          4,
+                          "What's included",
+                          "Short points shown to customers, e.g. “Kitchen degreasing”. Click a point to edit it.",
+                          <>
+                            <div className="flex gap-2">
+                              <input
+                                value={catIncludes}
+                                onChange={(e) => setCatIncludes(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    addInclusion();
+                                  }
+                                }}
+                                className={`${inputCls} mt-0 flex-1`}
+                                placeholder="Type a point and press Enter"
+                              />
+                              <button
+                                type="button"
+                                onClick={addInclusion}
+                                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-200"
+                              >
+                                <Plus className="h-4 w-4" /> Add
+                              </button>
+                            </div>
+
+                            {catIncList.length > 0 ? (
+                              <ul className="max-h-[240px] space-y-1.5 overflow-y-auto pr-1">
+                                {catIncList.map((inc, idx) => {
+                                  const isEditing = editingCatIncIdx === idx;
+                                  const commit = () => {
                                     if (editCatIncVal.trim()) {
                                       setCatIncList((prev) => prev.map((item, i) => (i === idx ? editCatIncVal.trim() : item)));
                                     }
                                     setEditingCatIncIdx(null);
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") {
-                                      e.preventDefault();
-                                      if (editCatIncVal.trim()) {
-                                        setCatIncList((prev) => prev.map((item, i) => (i === idx ? editCatIncVal.trim() : item)));
-                                      }
-                                      setEditingCatIncIdx(null);
-                                    }
-                                  }}
-                                  autoFocus
-                                  className="bg-transparent border-none outline-none font-semibold text-[#002a22] w-36"
-                                />
-                              ) : (
-                                <span
-                                  onClick={() => {
-                                    setEditingCatIncIdx(idx);
-                                    setEditCatIncVal(inc);
-                                  }}
-                                  className="cursor-pointer select-none hover:underline"
-                                  title="Click to edit"
-                                >
-                                  {inc}
-                                </span>
-                              )}
-                              
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCatIncList((prev) => prev.filter((_, i) => i !== idx));
-                                  if (isEditing) setEditingCatIncIdx(null);
-                                }}
-                                className="text-slate-400 hover:text-[#002a22] transition-colors"
-                              >
-                                &times;
-                              </button>
-                            </div>
-                          );
-                        })}
-                        {catIncList.length === 0 && (
-                          <span className="text-2xs italic text-slate-400 select-none">
-                            No inclusions added yet.
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={handleSaveCategory}
-                        className="inline-flex items-center gap-1.5 rounded-2xl bg-[#002a22] text-[#cb9f5a] border border-[#cb9f5a]/30 hover:bg-[#cb9f5a] hover:text-[#002a22] px-6 py-3.5 text-xs font-black uppercase tracking-wider shadow-md active:scale-95 transition-all cursor-pointer"
-                      >
-                        <Save className="h-4 w-4" /> Save Category
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid h-64 place-items-center text-center text-slate-400">
-                    <div>
-                      <Edit3 className="mx-auto h-10 w-10 text-slate-300" />
-                      <p className="mt-3 text-sm">
-                        Select a category on the left to edit, or click + to add a new category.
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* SERVICES TAB CONTROLS */}
-          {activeTab === "services" && (
-            <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
-              {/* Service selector panel */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm h-fit lg:sticky lg:top-0">
-                <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Services
-                  </span>
-                  <button
-                    onClick={triggerAddService}
-                    className="grid h-7 w-7 place-items-center rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors"
-                    title="Add Service Package"
-                  >
-                    <Plus className="h-4.5 w-4.5" />
-                  </button>
-                </div>
-                <ul className="space-y-4 max-h-[calc(100vh-280px)] overflow-y-auto pr-1">
-                  {categories
-                    .filter((c) => !c.parentId || !categories.some((parent) => parent.id === c.parentId)) // Only top-level categories
-                    .map((parent) => {
-                      const subcats = categories.filter((sub) => sub.parentId === parent.id);
-                      const directServices = services.filter((s) => s.categoryId === parent.id);
-                      
-                      // Check if there are any services in this parent or in any of its subcategories
-                      const hasSubcatServices = subcats.some(
-                        (sub) => services.some((s) => s.categoryId === sub.id)
-                      );
-                      
-                      if (directServices.length === 0 && !hasSubcatServices) return null;
-
-                      return (
-                        <li key={parent.id} className="space-y-2 border-b border-slate-100 pb-2.5">
-                          {/* Parent Category Header */}
-                          <div className="flex items-center gap-1.5 text-xs font-black text-[#002a22] uppercase tracking-wider px-1 pt-1">
-                            <span>{parent.emoji || "📁"}</span>
-                            <span>{parent.title}</span>
-                          </div>
-
-                          {/* Direct Services under Parent */}
-                          {directServices.length > 0 && (
-                            <div className="space-y-1 pl-2.5">
-                              {directServices.map((s) => (
-                                <button
-                                  key={s.id}
-                                  onClick={() => selectService(s)}
-                                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold transition-all cursor-pointer ${
-                                    activeServiceId === s.id
-                                      ? "bg-rose-50 text-[#cb9f5a] border border-[#cb9f5a]/30"
-                                      : "text-slate-650 hover:bg-slate-50 hover:text-slate-900"
-                                  }`}
-                                >
-                                  <span className="truncate pr-2">{s.title}</span>
-                                  {s.paymentType === "custom_quote" || s.paymentType === "quote" ? (
-                                    <span className="font-extrabold text-[9px] uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full shrink-0">
-                                      Custom Quote
-                                    </span>
-                                  ) : (
-                                    <span className="font-bold shrink-0">₹{s.price}</span>
-                                  )}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Subcategories under Parent */}
-                          {subcats.map((sub) => {
-                            const subServices = services.filter((s) => s.categoryId === sub.id);
-                            if (subServices.length === 0) return null;
-
-                            return (
-                              <div key={sub.id} className="space-y-1 pl-3.5">
-                                {/* Subcategory Header */}
-                                <div className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1 py-1">
-                                  <span>↳</span>
-                                  <span>{sub.emoji || "📁"}</span>
-                                  <span>{sub.title}</span>
-                                </div>
-
-                                {/* Services under Subcategory */}
-                                <div className="space-y-1 pl-2.5">
-                                  {subServices.map((s) => (
-                                    <button
-                                      key={s.id}
-                                      onClick={() => selectService(s)}
-                                      className={`flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-left text-xs font-semibold transition-all cursor-pointer ${
-                                        activeServiceId === s.id
-                                          ? "bg-rose-50 text-[#cb9f5a] border border-[#cb9f5a]/30"
-                                          : "text-slate-650 hover:bg-slate-50 hover:text-slate-900"
+                                  };
+                                  return (
+                                    <li
+                                      key={idx}
+                                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-sm transition-all ${
+                                        isEditing ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white hover:border-slate-300"
                                       }`}
                                     >
-                                      <span className="truncate pr-2">{s.title}</span>
-                                      {s.paymentType === "custom_quote" || s.paymentType === "quote" ? (
-                                        <span className="font-extrabold text-[9px] uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full shrink-0">
-                                          Custom Quote
-                                        </span>
+                                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                                      {isEditing ? (
+                                        <input
+                                          value={editCatIncVal}
+                                          onChange={(e) => setEditCatIncVal(e.target.value)}
+                                          onBlur={commit}
+                                          onKeyDown={(e) => {
+                                            if (e.key === "Enter") {
+                                              e.preventDefault();
+                                              commit();
+                                            }
+                                          }}
+                                          autoFocus
+                                          className="min-w-0 flex-1 border-none bg-transparent font-semibold text-[#002a22] outline-none"
+                                        />
                                       ) : (
-                                        <span className="font-bold shrink-0">₹{s.price}</span>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingCatIncIdx(idx);
+                                            setEditCatIncVal(inc);
+                                          }}
+                                          className="min-w-0 flex-1 cursor-text truncate text-left font-medium text-slate-700"
+                                          title="Click to edit"
+                                        >
+                                          {inc}
+                                        </button>
                                       )}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </li>
-                      );
-                    })}
-
-                  {/* Fallback for Uncategorized Services */}
-                  {(() => {
-                    const uncategorized = services.filter(
-                      (s) => !categories.some((c) => c.id === s.categoryId)
-                    );
-                    if (uncategorized.length === 0) return null;
-
-                    return (
-                      <li className="space-y-2 border-b border-slate-100 pb-2.5">
-                        <div className="flex items-center gap-1.5 text-xs font-black text-slate-400 uppercase tracking-wider px-1 pt-1">
-                          <span>📦</span>
-                          <span>Uncategorized Services</span>
-                        </div>
-                        <div className="space-y-1 pl-2.5">
-                          {uncategorized.map((s) => (
-                            <button
-                              key={s.id}
-                              onClick={() => selectService(s)}
-                              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold transition-all cursor-pointer ${
-                                activeServiceId === s.id
-                                  ? "bg-rose-50 text-[#cb9f5a] border border-[#cb9f5a]/30"
-                                  : "text-slate-650 hover:bg-slate-50 hover:text-slate-900"
-                              }`}
-                            >
-                              <span className="truncate pr-2">{s.title}</span>
-                              {s.paymentType === "custom_quote" || s.paymentType === "quote" ? (
-                                <span className="font-extrabold text-[9px] uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full shrink-0">
-                                  Custom Quote
-                                </span>
-                              ) : (
-                                <span className="font-bold shrink-0">₹{s.price}</span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </li>
-                    );
-                  })()}
-
-                  {services.length === 0 && (
-                    <li className="text-center py-4 text-xs italic text-slate-400">
-                      No services found.
-                    </li>
-                  )}
-                </ul>
-              </div>
-
-              {/* Service Editor panel */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                {activeServiceId ? (
-                  <div className="space-y-5">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                      <h3 className="font-display text-lg font-bold text-slate-900">
-                        {activeServiceId.startsWith("new-")
-                          ? "Add New Service Package"
-                          : "Edit Service Details"}
-                      </h3>
-                      {!activeServiceId.startsWith("new-") && (
-                        <button
-                          onClick={() => handleDeleteService(activeServiceId)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-100 hover:bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-600 transition-colors"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" /> DELETE SERVICE
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-3">
-                      <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                          Parent Category
-                        </label>
-                        <select
-                          value={svcCatId}
-                          onChange={(e) => setSvcCatId(e.target.value)}
-                          className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-700 outline-none focus:border-rose-500 focus:bg-white transition-all"
-                        >
-                          <option value="">-- Choose Category --</option>
-                          {categories
-                            .filter((c) => !c.parentId)
-                            .map((parent) => {
-                              const subs = categories.filter((c) => c.parentId === parent.id);
-                              return (
-                                <optgroup key={parent.id} label={`${parent.emoji} ${parent.title}`}>
-                                  <option value={parent.id}>
-                                    {parent.emoji} {parent.title} (Top-Level)
-                                  </option>
-                                  {subs.map((sub) => (
-                                    <option key={sub.id} value={sub.id}>
-                                      ↳ {sub.emoji} {sub.title}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              );
-                            })}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                          Pricing Mode
-                        </label>
-                        <select
-                          value={svcPricingMode}
-                          onChange={(e) => {
-                            const mode = e.target.value as "fixed" | "custom_quote";
-                            setSvcPricingMode(mode);
-                            if (mode === "custom_quote") {
-                              setSvcPrice(0);
-                              setSvcPaymentType("custom_quote");
-                            } else {
-                              if (svcPaymentType === "custom_quote") setSvcPaymentType("full");
-                            }
-                          }}
-                          className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 outline-none focus:border-rose-500 transition-all shadow-2xs"
-                        >
-                          <option value="fixed">💰 Fixed Base Price (Enter ₹ Amount)</option>
-                          <option value="custom_quote">📋 Add a Custom Quote (Visit &amp; Quote)</option>
-                        </select>
-                      </div>
-
-                      {svcPricingMode === "fixed" ? (
-                        <>
-                          <div>
-                            <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                              Service Base Price (₹)
-                            </label>
-                            <input
-                              type="number"
-                              value={svcPrice}
-                              onChange={(e) => setSvcPrice(Number(e.target.value) || 0)}
-                              className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-rose-500 focus:bg-white transition-all"
-                              placeholder="e.g. 1999"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                              Payment Option
-                            </label>
-                            <select
-                              value={svcPaymentType === "custom_quote" ? "full" : svcPaymentType}
-                              onChange={(e) => setSvcPaymentType(e.target.value as any)}
-                              className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-700 outline-none focus:border-rose-500 focus:bg-white transition-all bg-white"
-                            >
-                              <option value="full">Full Payment (100% Online)</option>
-                              <option value="deposit_25">Partial Deposit (25% Online)</option>
-                              <option value="deposit_50">Half Payment (50% Online)</option>
-                              <option value="free_advance">Free Advance (0% Online)</option>
-                            </select>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="col-span-1 sm:col-span-2 rounded-xl bg-amber-50 border border-amber-200/90 p-3 flex items-center gap-3">
-                          <span className="text-2xl shrink-0">📋</span>
-                          <div>
-                            <span className="font-extrabold text-amber-900 text-xs block uppercase tracking-wider">
-                              Custom Quote Mode Activated
-                            </span>
-                            <span className="text-[11px] text-amber-700 font-medium">
-                              All price tags &amp; plan prices will be hidden from clients. Customers will see "Request Free On-Site Quote" with ₹0 advance. Submissions will be sent to your admin email &amp; saved in your dashboard under Custom Quotes.
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        Service Title
-                      </label>
-                      <input
-                        value={svcTitle}
-                        onChange={(e) => setSvcTitle(e.target.value)}
-                        className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-bold text-slate-800 outline-none focus:border-rose-500 focus:bg-white transition-all"
-                        placeholder="e.g. Full Villa Deep Clean"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        Detailed Description
-                      </label>
-                      <textarea
-                        value={svcDesc}
-                        onChange={(e) => setSvcDesc(e.target.value)}
-                        rows={3}
-                        className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-700 outline-none focus:border-rose-500 focus:bg-white transition-all"
-                        placeholder="Describe the scope, tools used, and satisfaction guarantees..."
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        Inclusions / Bullet Features
-                      </label>
-                      <div className="mt-2 flex gap-2">
-                        <input
-                          value={svcIncludes}
-                          onChange={(e) => setSvcIncludes(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              if (svcIncludes.trim()) {
-                                setSvcIncList((prev) => [...prev, svcIncludes.trim()]);
-                                setSvcIncludes("");
-                              }
-                            }
-                          }}
-                          className="flex-1 rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-rose-500 focus:bg-white transition-all"
-                          placeholder="e.g. Countertop cleaning"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (svcIncludes.trim()) {
-                              setSvcIncList((prev) => [...prev, svcIncludes.trim()]);
-                              setSvcIncludes("");
-                            }
-                          }}
-                          className="grid h-12 w-12 place-items-center rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-lg transition-colors"
-                        >
-                          +
-                        </button>
-                      </div>
-
-                      {svcIncList.length > 0 && (
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {svcIncList.map((item, idx) => (
-                            <span
-                              key={idx}
-                              title="Click to edit item"
-                              onClick={() => {
-                                setSvcIncludes(item);
-                                setSvcIncList((prev) => prev.filter((_, i) => i !== idx));
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 border border-slate-200/60 pl-2.5 pr-1.5 py-1 text-xs text-slate-700 cursor-pointer hover:bg-slate-200 hover:border-slate-350 transition-all"
-                            >
-                              {item}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSvcIncList((prev) => prev.filter((_, i) => i !== idx));
-                                }}
-                                className="grid h-4 w-4 place-items-center rounded-full bg-slate-200 hover:bg-rose-500 hover:text-white text-slate-500 text-[10px] leading-none transition-colors"
-                              >
-                                &times;
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                          Service Cover Image
-                        </label>
-                        <div className="flex gap-1.5 bg-slate-100 border border-slate-200/50 rounded-xl p-1 text-[11px] font-bold text-slate-500">
-                          <button
-                            type="button"
-                            onClick={() => setSvcImageInputMode("url")}
-                            className={`px-3 py-1 rounded-lg transition-all ${svcImageInputMode === "url" ? "bg-white text-rose-600 shadow-sm border border-slate-200/30" : "hover:text-slate-800"}`}
-                          >
-                            Paste URL
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSvcImageInputMode("upload")}
-                            className={`px-3 py-1 rounded-lg transition-all ${svcImageInputMode === "upload" ? "bg-white text-rose-600 shadow-sm border border-slate-200/30" : "hover:text-slate-800"}`}
-                          >
-                            Upload File
-                          </button>
-                        </div>
-                      </div>
-
-                      {svcImageInputMode === "url" ? (
-                        <input
-                          value={svcImage}
-                          onChange={(e) => setSvcImage(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-700 outline-none focus:border-rose-500 focus:bg-white transition-all"
-                          placeholder="e.g. https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&q=80"
-                        />
-                      ) : (
-                        <div className="flex items-center gap-4">
-                          <label className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/50 hover:bg-slate-50 hover:border-rose-300 transition-colors p-4 cursor-pointer relative group">
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={handleUploadSvcImageFile}
-                              disabled={isUploadingSvcImage}
-                              className="hidden"
-                            />
-                            {isUploadingSvcImage ? (
-                              <div className="flex flex-col items-center gap-1.5 py-1">
-                                <span className="h-5 w-5 animate-spin rounded-full border-2 border-rose-500 border-t-transparent" />
-                                <span className="text-xs text-slate-400 font-semibold">
-                                  Uploading to Cloudinary...
-                                </span>
-                              </div>
-                            ) : svcImage ? (
-                              <div className="flex items-center gap-2 text-green-600 font-bold text-xs">
-                                <Check className="h-4.5 w-4.5" />
-                                <span className="text-slate-600">Change Uploaded Image</span>
-                              </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCatIncList((prev) => prev.filter((_, i) => i !== idx));
+                                          if (isEditing) setEditingCatIncIdx(null);
+                                        }}
+                                        className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                                        aria-label="Remove point"
+                                        title="Remove"
+                                      >
+                                        <X className="h-3.5 w-3.5" />
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
                             ) : (
-                              <div className="flex flex-col items-center gap-1">
-                                <Plus className="h-5 w-5 text-slate-400 group-hover:text-rose-500 transition-colors" />
-                                <span className="text-xs text-slate-400 font-bold">
-                                  Choose image file
-                                </span>
-                                <span className="text-[10px] text-slate-350 italic">
-                                  Max size: 5MB
-                                </span>
-                              </div>
+                              <p className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">
+                                No points added yet.
+                              </p>
                             )}
-                          </label>
-                          {svcImage && (
-                            <div className="h-20 w-20 rounded-xl overflow-hidden border border-slate-200 flex-shrink-0 bg-slate-50 relative group shadow-sm">
-                              <img
-                                src={svcImage}
-                                alt="Preview"
-                                className="h-full w-full object-cover"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setSvcImage("")}
-                                className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity duration-200"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                          </>,
+                        )}
+                      </div>
 
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        Disclaimer Note
-                      </label>
-                      <textarea
-                        value={svcDisclaimer}
-                        onChange={(e) => setSvcDisclaimer(e.target.value)}
-                        rows={2}
-                        className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-700 outline-none focus:border-rose-500 focus:bg-white transition-all"
-                        placeholder="e.g. Please ensure all valuables are removed or securely stored..."
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        What We Will Need From You (Requirements)
-                      </label>
-                      <textarea
-                        value={svcRequirements}
-                        onChange={(e) => setSvcRequirements(e.target.value)}
-                        rows={2}
-                        className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-700 outline-none focus:border-rose-500 focus:bg-white transition-all"
-                        placeholder="e.g. Customers are requested to provide a bucket with water, a power point connection..."
-                      />
-                    </div>
-
-                    {/* AFTER CLEANING PRECAUTIONS (Q&A LIST) */}
-                    <div className="border-t border-slate-100 pt-4 space-y-3">
-                      <h4 className="text-sm font-bold text-slate-800">
-                        After Cleaning Precautions (Question & Answer) ({svcPrecautions.length})
-                      </h4>
-
-                      {svcPrecautions.length > 0 && (
-                        <div className="space-y-2">
-                          {svcPrecautions.map((p, idx) => {
-                            const isEditingThis = editingPrecautionIdx === idx;
-                            return (
-                              <div
-                                key={idx}
-                                className="flex items-start justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
-                              >
-                                <div className="space-y-1">
-                                  <span className="font-extrabold text-[#002a22]">Q: {p.title || p.q}</span>
-                                  <p className="text-[11px] text-slate-500 font-medium">A: {p.description || p.a}</p>
-                                </div>
-                                <div className="flex gap-2 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingPrecautionIdx(idx);
-                                      setNewPrecautionTitle(p.title || p.q || "");
-                                      setNewPrecautionDesc(p.description || p.a || "");
-                                    }}
-                                    className="text-blue-500 hover:text-blue-700 font-black cursor-pointer bg-transparent border-0"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSvcPrecautions((prev) => prev.filter((_, i) => i !== idx));
-                                      if (editingPrecautionIdx === idx) {
-                                        setEditingPrecautionIdx(null);
-                                        setNewPrecautionTitle("");
-                                        setNewPrecautionDesc("");
-                                      }
-                                    }}
-                                    className="text-red-500 hover:text-red-700 font-black cursor-pointer bg-transparent border-0"
-                                  >
-                                    Delete
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Add/Edit precaution item block */}
-                      <div className="bg-slate-50/50 p-4 border border-dashed border-slate-300 rounded-2xl space-y-3">
-                        <span className="text-2xs font-extrabold uppercase text-[#cb9f5a] tracking-wider block">
-                          {editingPrecautionIdx !== null ? "Edit Precaution Q&A" : "Add Precaution Q&A"}
-                        </span>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div>
-                            <input
-                              type="text"
-                              value={newPrecautionTitle}
-                              onChange={(e) => setNewPrecautionTitle(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-rose-500"
-                              placeholder="Question/Title (e.g. Drying Time)"
-                            />
-                          </div>
-                          <div>
-                            <input
-                              type="text"
-                              value={newPrecautionDesc}
-                              onChange={(e) => setNewPrecautionDesc(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-rose-500"
-                              placeholder="Answer/Description (e.g. Air dry for 45-60 min)"
-                            />
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
+                      {/* Footer actions */}
+                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-6 py-4 backdrop-blur md:px-8">
+                        {!isNewCat ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              if (!newPrecautionTitle.trim()) {
-                                toast.error("Please enter a question/title");
-                                return;
-                              }
-                              if (!newPrecautionDesc.trim()) {
-                                toast.error("Please enter an answer/description");
-                                return;
-                              }
-                              const item = { title: newPrecautionTitle.trim(), description: newPrecautionDesc.trim() };
-                              if (editingPrecautionIdx !== null) {
-                                setSvcPrecautions((prev) =>
-                                  prev.map((x, i) => (i === editingPrecautionIdx ? item : x))
-                                );
-                                setEditingPrecautionIdx(null);
-                                toast.success("Precaution updated inside form draft");
-                              } else {
-                                setSvcPrecautions((prev) => [...prev, item]);
-                                toast.success("Precaution added to form draft");
-                              }
-                              setNewPrecautionTitle("");
-                              setNewPrecautionDesc("");
-                            }}
-                            className="px-4 py-2 bg-[#002a22] text-white hover:bg-[#cb9f5a] hover:text-[#002a22] text-xs font-black rounded-lg cursor-pointer transition-colors"
+                            onClick={() => handleDeleteCategory(activeCategoryId)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-rose-600 transition-all hover:bg-rose-50"
                           >
-                            {editingPrecautionIdx !== null ? "Save Item" : "Add Item"}
+                            <Trash2 className="h-4 w-4" /> Delete {isSubCat ? "sub-category" : "category"}
                           </button>
-                          {editingPrecautionIdx !== null && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingPrecautionIdx(null);
-                                setNewPrecautionTitle("");
-                                setNewPrecautionDesc("");
-                              }}
-                              className="px-4 py-2 border border-slate-200 text-slate-500 hover:bg-slate-100 text-xs font-bold rounded-lg cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Service Plan list & sub-form */}
-                    <div className="border-t border-slate-100 pt-4">
-                      <h4 className="text-sm font-bold text-slate-800 mb-3">
-                        Service Tier Plans ({svcPlans.length})
-                      </h4>
-
-                      {svcPlans.length > 0 && (
-                        <div className="grid gap-3 sm:grid-cols-2 mb-4">
-                          {svcPlans.map((p, idx) => {
-                            const isEditingThis = editingPlanIdx === idx;
-                            return (
-                              <div
-                                key={idx}
-                                className={`relative rounded-xl border p-3.5 shadow-sm group transition-all ${
-                                  isEditingThis
-                                    ? "border-amber-400 bg-amber-50/20"
-                                    : "border-slate-200 bg-slate-50/40"
-                                }`}
-                              >
-                                <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleStartEditPlan(idx)}
-                                    className="p-1 text-slate-400 hover:text-amber-600 transition-colors"
-                                    title="Edit Plan Option"
-                                  >
-                                    <Edit3 className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveSvcPlan(idx)}
-                                    className="p-1 text-slate-400 hover:text-rose-600 transition-colors"
-                                    title="Delete Plan Option"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                                <div className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                                  {p.name}
-                                  {isEditingThis && (
-                                    <span className="text-[9px] font-extrabold text-amber-600 bg-amber-100/70 px-1.5 py-0.5 rounded uppercase">
-                                      Editing
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-slate-600 text-2xs mt-0.5">
-                                  ₹{p.price} · {p.duration}
-                                </div>
-                                <p className="text-[10px] text-slate-400 mt-1 line-clamp-2">
-                                  {p.description}
-                                </p>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Add plan fields */}
-                      <div className="bg-slate-50/50 border border-slate-200/60 rounded-2xl p-4 space-y-3.5">
-                        <div className="text-[11px] font-bold uppercase text-slate-400 tracking-wider">
-                          Add Service Package Plan Tier
-                        </div>
-
-                        <div className="grid gap-3 sm:grid-cols-3">
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-400">
-                              Plan Name
-                            </label>
-                            <input
-                              value={newPlanName}
-                              onChange={(e) => setNewPlanName(e.target.value)}
-                              placeholder="e.g. Express, Elite, VIP"
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-400">
-                              Price (₹)
-                            </label>
-                            <input
-                              type="number"
-                              value={newPlanPrice || ""}
-                              onChange={(e) => setNewPlanPrice(Number(e.target.value) || 0)}
-                              placeholder="e.g. 2999"
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-850 outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-400">Duration</label>
-                            <input
-                              value={newPlanDuration}
-                              onChange={(e) => setNewPlanDuration(e.target.value)}
-                              placeholder="e.g. 5 hours"
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-750 outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="text-[10px] font-bold text-slate-400">
-                            Description
-                          </label>
-                          <input
-                            value={newPlanDesc}
-                            onChange={(e) => setNewPlanDesc(e.target.value)}
-                            placeholder="Brief description for this tier"
-                            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-750 outline-none"
-                          />
-                        </div>
-
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                              Inclusions (Point-by-Point)
-                            </label>
-                            <div className="mt-1 flex gap-2">
-                              <input
-                                value={newPlanIncludes}
-                                onChange={(e) => setNewPlanIncludes(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    if (newPlanIncludes.trim()) {
-                                      setNewPlanIncItems((prev) => [
-                                        ...prev,
-                                        newPlanIncludes.trim(),
-                                      ]);
-                                      setNewPlanIncludes("");
-                                    }
-                                  }
-                                }}
-                                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none"
-                                placeholder="e.g. Fan wash"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (newPlanIncludes.trim()) {
-                                    setNewPlanIncItems((prev) => [...prev, newPlanIncludes.trim()]);
-                                    setNewPlanIncludes("");
-                                  }
-                                }}
-                                className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm transition-colors"
-                              >
-                                +
-                              </button>
-                            </div>
-                            {newPlanIncItems.length > 0 && (
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                {newPlanIncItems.map((item, idx) =>
-                                  editingIncIdx === idx ? (
-                                    <span
-                                      key={idx}
-                                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 border border-rose-300 px-3 py-1 text-[10px] text-slate-700"
-                                    >
-                                      <input
-                                        type="text"
-                                        value={editIncVal}
-                                        onChange={(e) => setEditIncVal(e.target.value)}
-                                        className="bg-transparent border-none outline-none text-[10px] w-28 text-slate-800"
-                                        autoFocus
-                                        onKeyDown={(e) => {
-                                          if (e.key === "Enter") {
-                                            e.preventDefault();
-                                            if (editIncVal.trim()) {
-                                              setNewPlanIncItems((prev) =>
-                                                prev.map((it, i) =>
-                                                  i === idx ? editIncVal.trim() : it,
-                                                ),
-                                              );
-                                              setEditingIncIdx(null);
-                                            }
-                                          } else if (e.key === "Escape") {
-                                            setEditingIncIdx(null);
-                                          }
-                                        }}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          if (editIncVal.trim()) {
-                                            setNewPlanIncItems((prev) =>
-                                              prev.map((it, i) =>
-                                                i === idx ? editIncVal.trim() : it,
-                                              ),
-                                            );
-                                            setEditingIncIdx(null);
-                                          }
-                                        }}
-                                        className="text-emerald-600 hover:font-bold text-xs"
-                                        title="Save edit"
-                                      >
-                                        ✓
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingIncIdx(null)}
-                                        className="text-rose-500 hover:font-bold text-xs"
-                                        title="Cancel edit"
-                                      >
-                                        &times;
-                                      </button>
-                                    </span>
-                                  ) : (
-                                    <span
-                                      key={idx}
-                                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 border border-slate-200/50 pl-3 pr-2 py-1 text-[10px] text-slate-700 hover:bg-slate-200/80 transition-all group"
-                                    >
-                                      <span
-                                        onClick={() => {
-                                          setEditingIncIdx(idx);
-                                          setEditIncVal(item);
-                                        }}
-                                        className="cursor-pointer hover:underline"
-                                        title="Click to edit item"
-                                      >
-                                        ✓ {item}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingIncIdx(idx);
-                                          setEditIncVal(item);
-                                        }}
-                                        className="text-slate-400 hover:text-slate-700 text-[9px]"
-                                        title="Edit item"
-                                      >
-                                        ✏️
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setNewPlanIncItems((prev) =>
-                                            prev.filter((_, i) => i !== idx),
-                                          );
-                                        }}
-                                        className="grid h-3.5 w-3.5 place-items-center rounded-full bg-slate-200 hover:bg-rose-500 hover:text-white text-slate-500 text-[9px] leading-none transition-colors"
-                                      >
-                                        &times;
-                                      </button>
-                                    </span>
-                                  ),
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                              Exclusions (Point-by-Point)
-                            </label>
-                            <div className="mt-1 flex gap-2">
-                              <input
-                                value={newPlanExcludes}
-                                onChange={(e) => setNewPlanExcludes(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    if (newPlanExcludes.trim()) {
-                                      setNewPlanExcItems((prev) => [
-                                        ...prev,
-                                        newPlanExcludes.trim(),
-                                      ]);
-                                      setNewPlanExcludes("");
-                                    }
-                                  }
-                                }}
-                                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none"
-                                placeholder="e.g. Wall wash"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (newPlanExcludes.trim()) {
-                                    setNewPlanExcItems((prev) => [...prev, newPlanExcludes.trim()]);
-                                    setNewPlanExcludes("");
-                                  }
-                                }}
-                                className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm transition-colors"
-                              >
-                                +
-                              </button>
-                            </div>
-                            {newPlanExcItems.length > 0 && (
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                {newPlanExcItems.map((item, idx) =>
-                                  editingExcIdx === idx ? (
-                                    <span
-                                      key={idx}
-                                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 border border-rose-300 px-3 py-1 text-[10px] text-slate-700"
-                                    >
-                                      <input
-                                        type="text"
-                                        value={editExcVal}
-                                        onChange={(e) => setEditExcVal(e.target.value)}
-                                        className="bg-transparent border-none outline-none text-[10px] w-28 text-slate-800"
-                                        autoFocus
-                                        onKeyDown={(e) => {
-                                          if (e.key === "Enter") {
-                                            e.preventDefault();
-                                            if (editExcVal.trim()) {
-                                              setNewPlanExcItems((prev) =>
-                                                prev.map((it, i) =>
-                                                  i === idx ? editExcVal.trim() : it,
-                                                ),
-                                              );
-                                              setEditingExcIdx(null);
-                                            }
-                                          } else if (e.key === "Escape") {
-                                            setEditingExcIdx(null);
-                                          }
-                                        }}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          if (editExcVal.trim()) {
-                                            setNewPlanExcItems((prev) =>
-                                              prev.map((it, i) =>
-                                                i === idx ? editExcVal.trim() : it,
-                                              ),
-                                            );
-                                            setEditingExcIdx(null);
-                                          }
-                                        }}
-                                        className="text-emerald-600 hover:font-bold text-xs"
-                                        title="Save edit"
-                                      >
-                                        ✓
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingExcIdx(null)}
-                                        className="text-rose-500 hover:font-bold text-xs"
-                                        title="Cancel edit"
-                                      >
-                                        &times;
-                                      </button>
-                                    </span>
-                                  ) : (
-                                    <span
-                                      key={idx}
-                                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 border border-slate-200/50 pl-3 pr-2 py-1 text-[10px] text-slate-700 hover:bg-slate-200/80 transition-all group"
-                                    >
-                                      <span
-                                        onClick={() => {
-                                          setEditingExcIdx(idx);
-                                          setEditExcVal(item);
-                                        }}
-                                        className="cursor-pointer hover:underline"
-                                        title="Click to edit item"
-                                      >
-                                        ✗ {item}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingExcIdx(idx);
-                                          setEditExcVal(item);
-                                        }}
-                                        className="text-slate-400 hover:text-slate-700 text-[9px]"
-                                        title="Edit item"
-                                      >
-                                        ✏️
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setNewPlanExcItems((prev) =>
-                                            prev.filter((_, i) => i !== idx),
-                                          );
-                                        }}
-                                        className="grid h-3.5 w-3.5 place-items-center rounded-full bg-slate-200 hover:bg-rose-500 hover:text-white text-slate-500 text-[9px] leading-none transition-colors"
-                                      >
-                                        &times;
-                                      </button>
-                                    </span>
-                                  ),
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
+                        ) : (
+                          <span className="text-xs text-slate-400">Fields marked <span className="text-rose-500">*</span> are required.</span>
+                        )}
                         <div className="flex gap-2.5">
                           <button
                             type="button"
-                            onClick={handleAddSvcPlan}
-                            className={`flex-1 rounded-xl font-bold text-xs py-2.5 transition-colors ${
-                              editingPlanIdx !== null
-                                ? "bg-amber-600 hover:bg-amber-700 text-white"
-                                : "bg-slate-800 hover:bg-slate-900 text-white"
-                            }`}
+                            onClick={cancelCategoryEdit}
+                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
                           >
-                            {editingPlanIdx !== null
-                              ? "Update Plan Option"
-                              : "+ Add Plan Option to Package"}
+                            {isNewCat ? "Cancel" : "Discard changes"}
                           </button>
-                          {editingPlanIdx !== null && (
-                            <button
-                              type="button"
-                              onClick={handleCancelEditPlan}
-                              className="rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-650 font-bold text-xs px-4 py-2.5 transition-colors bg-white"
-                            >
-                              Cancel
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={handleSaveCategory}
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-[#003d31] active:scale-95"
+                          >
+                            {isNewCat ? <Plus className="h-4 w-4 text-[#cb9f5a]" /> : <Save className="h-4 w-4 text-[#cb9f5a]" />}
+                            {isNewCat ? (isSubCat ? "Create sub-category" : "Create category") : "Save changes"}
+                          </button>
                         </div>
                       </div>
-                    </div>
-
-                    <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100">
+                    </>
+                  ) : (
+                    <div className="px-6 py-14 text-center md:px-10">
+                      <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#faf8f5] text-[#cb9f5a]">
+                        <Layers className="h-7 w-7" />
+                      </div>
+                      <h3 className="mt-4 font-display text-xl font-black text-[#002a22]">How your catalog is organised</h3>
+                      <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                        Pick a category on the left to edit it, or create a new one.
+                      </p>
+                      <div className="mx-auto mt-7 grid max-w-2xl gap-3 text-left sm:grid-cols-3">
+                        {[
+                          { icon: <Folder className="h-5 w-5" />, t: "1. Main category", d: "A big section, e.g. “Full House Deep Cleaning”." },
+                          { icon: <FolderOpen className="h-5 w-5" />, t: "2. Sub-category", d: "An option inside it, e.g. “Furnished Home”." },
+                          { icon: <Wrench className="h-5 w-5" />, t: "3. Services", d: "What customers book, added in the Services tab." },
+                        ].map((step) => (
+                          <div key={step.t} className="rounded-2xl border border-slate-200 p-4">
+                            <span className="text-[#cb9f5a]">{step.icon}</span>
+                            <p className="mt-2 text-sm font-black text-[#002a22]">{step.t}</p>
+                            <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{step.d}</p>
+                          </div>
+                        ))}
+                      </div>
                       <button
                         type="button"
-                        onClick={handleSaveService}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-6 py-3 text-xs font-bold text-white shadow-md active:scale-95 transition-all"
+                        onClick={() => startNewCategory()}
+                        className="mt-7 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-[#003d31]"
                       >
-                        <Save className="h-4 w-4" /> SAVE SERVICE CHANGES
+                        <Plus className="h-4 w-4 text-[#cb9f5a]" /> New main category
                       </button>
                     </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* SERVICES TAB CONTROLS */}
+          {activeTab === "services" && (() => {
+            const isNewSvc = activeServiceId.startsWith("new-");
+            const isQuoteSvc = (s: any) => s.paymentType === "custom_quote" || s.paymentType === "quote";
+            const mainCats = categories.filter(
+              (c) => !c.parentId || !categories.some((p) => p.id === c.parentId),
+            );
+            const subsOf = (id: string) => categories.filter((c) => c.parentId === id);
+            const svcsOf = (id: string) => services.filter((s) => s.categoryId === id);
+            const q = svcSearch.trim().toLowerCase();
+            const svcMatches = (s: any) => !q || String(s.title || "").toLowerCase().includes(q);
+            const uncategorized = services.filter((s) => !categories.some((c) => c.id === s.categoryId));
+            const selCat = categories.find((c) => c.id === svcCatId);
+            const selMain = selCat?.parentId ? categories.find((c) => c.id === selCat.parentId) : selCat;
+            const selSub = selCat?.parentId ? selCat : undefined;
+            const catIsQuote = !!selCat && (selCat.paymentType === "custom_quote" || (selCat as any).payment_type === "custom_quote");
+            const labelCls = "block text-[13px] font-bold text-slate-700";
+            const inputCls =
+              "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+            const smallInputCls =
+              "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+            // Plain helpers (not components) so inputs inside them keep focus while typing.
+            const section = (num: number, title: string, hint: string, body: React.ReactNode, extra?: React.ReactNode) => (
+              <section className="grid gap-4 2xl:grid-cols-[210px_1fr] 2xl:gap-8">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
+                    {num}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-sm font-black text-[#002a22]">{title}</h4>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{hint}</p>
+                    {extra}
                   </div>
-                ) : (
-                  <div className="grid h-64 place-items-center text-center text-slate-400">
+                </div>
+                <div className="min-w-0 space-y-4">{body}</div>
+              </section>
+            );
+            const divider = <div className="border-t border-slate-100" />;
+            const priceTag = (s: any, active: boolean) =>
+              isQuoteSvc(s) ? (
+                <span className="shrink-0 rounded-full border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">Quote</span>
+              ) : (
+                <span className={`shrink-0 text-[12px] font-bold ${active ? "text-[#cb9f5a]" : "text-slate-500"}`}>₹{Number(s.price || 0).toLocaleString("en-IN")}</span>
+              );
+            const svcRow = (s: any) => {
+              const active = activeServiceId === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => selectService(s)}
+                  className={`flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left transition-all ${
+                    active ? "bg-[#002a22] text-white shadow-sm" : "text-slate-700 hover:bg-white hover:shadow-xs"
+                  }`}
+                >
+                  <Wrench className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#cb9f5a]" : "text-slate-300"}`} />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{s.title}</span>
+                  {priceTag(s, active)}
+                </button>
+              );
+            };
+            const addHereBtn = (catId: string, label: string) =>
+              !q && (
+                <button
+                  type="button"
+                  onClick={() => addServiceToCategory(catId)}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-1.5 text-left text-[12px] font-bold text-[#9a7432] transition-all hover:bg-[#cb9f5a]/10"
+                >
+                  <Plus className="h-3.5 w-3.5" /> {label}
+                </button>
+              );
+            const addIncPoint = () => {
+              if (svcIncludes.trim()) {
+                setSvcIncList((prev) => [...prev, svcIncludes.trim()]);
+                setSvcIncludes("");
+              }
+            };
+
+            return (
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[330px_1fr] 2xl:grid-cols-[360px_1fr]">
+                {/* ───────── LEFT: services by category ───────── */}
+                <div className="h-fit overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-0">
+                  <div className="space-y-3.5 border-b border-slate-100 p-5">
                     <div>
-                      <Wrench className="mx-auto h-10 w-10 text-slate-300" />
-                      <p className="mt-3 text-sm">
-                        Select a service package on the left to edit, or click + to add a new
-                        package.
+                      <h3 className="text-base font-black text-[#002a22]">Your services</h3>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">
+                        {services.length} services · {services.filter(isQuoteSvc).length} on custom quote
                       </p>
                     </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {activeTab === "customized" && (
-            <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
-              {/* Customized item selector list */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm h-fit lg:sticky lg:top-0">
-                <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Customized Items
-                  </span>
-                  <button
-                    onClick={triggerAddCustomized}
-                    className="grid h-7 w-7 place-items-center rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors"
-                    title="Add Customized Item"
-                  >
-                    <Plus className="h-4.5 w-4.5" />
-                  </button>
-                </div>
-                <ul className="space-y-2 max-h-[calc(100vh-280px)] overflow-y-auto pr-1">
-                  {customizedServices.map((s) => (
-                    <li key={s.id}>
-                      <button
-                        onClick={() => selectCustomized(s)}
-                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-all border ${
-                          activeCustomizedId === s.id
-                            ? "bg-rose-50 text-rose-700 border-rose-200/55"
-                            : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-transparent"
-                        }`}
-                      >
-                        <span className="truncate pr-2">{s.title}</span>
-                        <span className="font-bold shrink-0">₹{s.price}</span>
-                      </button>
-                    </li>
-                  ))}
-                  {customizedServices.length === 0 && (
-                    <li className="text-center py-4 text-xs italic text-slate-400">
-                      No customized items found.
-                    </li>
-                  )}
-                </ul>
-              </div>
-
-              {/* Customized Clean Editor */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                {activeCustomizedId ? (
-                  <div className="space-y-5">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                      <h3 className="font-display text-lg font-bold text-slate-900">
-                        {activeCustomizedId.startsWith("new-")
-                          ? "Add Customized Clean Item"
-                          : "Edit Customized Item"}
-                      </h3>
-                      {!activeCustomizedId.startsWith("new-") && (
+                    <button
+                      type="button"
+                      onClick={triggerAddService}
+                      className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-4 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
+                    >
+                      <Plus className="h-4 w-4 text-[#cb9f5a]" /> New service
+                    </button>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        value={svcSearch}
+                        onChange={(e) => setSvcSearch(e.target.value)}
+                        placeholder="Search services…"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
+                      />
+                      {svcSearch && (
                         <button
-                          onClick={() => handleDeleteCustomized(activeCustomizedId)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-100 hover:bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-600 transition-colors"
+                          type="button"
+                          onClick={() => setSvcSearch("")}
+                          className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          aria-label="Clear search"
                         >
-                          <Trash2 className="h-3.5 w-3.5" /> DELETE ITEM
+                          <X className="h-3.5 w-3.5" />
                         </button>
                       )}
                     </div>
+                  </div>
 
-                    <div className="grid gap-4 sm:grid-cols-3">
-                      <div>
-                        <label className="text-2xs font-bold uppercase tracking-wider text-slate-450">
-                          Item Name
-                        </label>
-                        <input
-                          type="text"
-                          value={customizedTitle}
-                          onChange={(e) => setCustomizedTitle(e.target.value)}
-                          placeholder="e.g. Mini Services, Bedroom Deep Cleaning"
-                          className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-rose-450"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-2xs font-bold uppercase tracking-wider text-slate-450">
-                          Starting Price (₹)
-                        </label>
-                        <input
-                          type="number"
-                          value={customizedPrice || ""}
-                          onChange={(e) => setCustomizedPrice(Number(e.target.value) || 0)}
-                          placeholder="Starts at price"
-                          className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-rose-450"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-2xs font-bold uppercase tracking-wider text-slate-450">
-                          Payment Option
-                        </label>
-                        <select
-                          value={customizedPaymentType}
-                          onChange={(e) => setCustomizedPaymentType(e.target.value as any)}
-                          className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-rose-450 bg-white"
+                  <div className="max-h-[calc(100vh-300px)] min-h-[200px] space-y-2 overflow-y-auto p-3">
+                    {mainCats.map((parent) => {
+                      const subs = subsOf(parent.id);
+                      const direct = svcsOf(parent.id).filter(svcMatches);
+                      const subBlocks = subs
+                        .map((sub) => ({ sub, list: svcsOf(sub.id).filter(svcMatches) }))
+                        .filter((b) => !q || b.list.length > 0);
+                      const total = svcsOf(parent.id).length + subs.reduce((n, s) => n + svcsOf(s.id).length, 0);
+                      if (q && direct.length === 0 && subBlocks.length === 0) return null;
+                      const isOpen = !!q || !collapsedSvcCats.includes(parent.id);
+                      const containsActive = activeServiceId && (svcCatId === parent.id || subs.some((s) => s.id === svcCatId));
+
+                      return (
+                        <div
+                          key={parent.id}
+                          className={`rounded-2xl border transition-all ${containsActive ? "border-[#cb9f5a]/60 bg-[#faf8f5]" : "border-slate-100 bg-white"}`}
                         >
-                          <option value="full">Full Payment (100% Online)</option>
-                          <option value="deposit_25">Partial Deposit (25% Online)</option>
-                          <option value="deposit_50">Half Payment (50% Online)</option>
-                          <option value="free_advance">Free Advance (0% Online)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Image Selector */}
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <label className="text-2xs font-bold uppercase tracking-wider text-slate-450">
-                          Item Image
-                        </label>
-                        <div className="flex gap-2 text-2xs font-bold uppercase">
                           <button
-                            onClick={() => setCustomizedImageInputMode("url")}
-                            className={`pb-0.5 border-b-2 ${customizedImageInputMode === "url" ? "border-[#d91b5c] text-[#d91b5c]" : "border-transparent text-slate-450"}`}
+                            type="button"
+                            onClick={() =>
+                              setCollapsedSvcCats((prev) =>
+                                prev.includes(parent.id) ? prev.filter((id) => id !== parent.id) : [...prev, parent.id],
+                              )
+                            }
+                            className="flex w-full cursor-pointer items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left hover:bg-slate-50/60"
                           >
-                            Image URL
-                          </button>
-                          <button
-                            onClick={() => setCustomizedImageInputMode("upload")}
-                            className={`pb-0.5 border-b-2 ${customizedImageInputMode === "upload" ? "border-[#d91b5c] text-[#d91b5c]" : "border-transparent text-slate-450"}`}
-                          >
-                            Upload File
-                          </button>
-                        </div>
-                      </div>
-
-                      {customizedImageInputMode === "url" ? (
-                        <input
-                          type="text"
-                          value={customizedImage}
-                          onChange={(e) => setCustomizedImage(e.target.value)}
-                          placeholder="Unsplash / Cloudinary image URL"
-                          className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-rose-450"
-                        />
-                      ) : (
-                        <div className="mt-1.5 flex items-center gap-4">
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              setIsUploadingCustomizedImage(true);
-                              const toastId = toast.loading(
-                                "Uploading customized service image to Cloudinary...",
-                              );
-                              try {
-                                const formData = new FormData();
-                                formData.append("file", file);
-                                const res = await fetch(`${ADMIN_API_URL}/api/upload`, {
-                                  method: "POST",
-                                  headers: getAuthHeaders(),
-                                  body: formData,
-                                });
-                                if (!res.ok) throw new Error("Image upload failed");
-                                const data = await res.json();
-                                setCustomizedImage(data.url);
-                                toast.success("Uploaded successfully!", { id: toastId });
-                              } catch (err: any) {
-                                toast.error(err.message || "Failed to upload image.", {
-                                  id: toastId,
-                                });
-                              } finally {
-                                setIsUploadingCustomizedImage(false);
-                              }
-                            }}
-                            className="text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-rose-50 file:text-rose-700 hover:file:bg-rose-100"
-                          />
-                          {isUploadingCustomizedImage && (
-                            <span className="text-2xs text-[#d91b5c] animate-pulse">
-                              Uploading...
+                            <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
+                            <span className="text-lg leading-none">{parent.emoji || "📁"}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-bold text-slate-800">{parent.title}</span>
+                              <span className="block text-[11px] font-medium text-slate-400">
+                                {total} service{total === 1 ? "" : "s"}
+                              </span>
                             </span>
+                          </button>
+
+                          {isOpen && (
+                            <div className="space-y-1 px-2 pb-2.5">
+                              {direct.map(svcRow)}
+                              {subBlocks.map(({ sub, list }) => (
+                                <div key={sub.id} className="ml-2 border-l-2 border-slate-100 pl-2.5">
+                                  <div className="flex items-center gap-1.5 px-1 pb-1 pt-2 text-[11px] font-bold text-slate-500">
+                                    <FolderOpen className="h-3.5 w-3.5 text-[#cb9f5a]" />
+                                    <span className="truncate">
+                                      {sub.emoji} {sub.title}
+                                    </span>
+                                  </div>
+                                  {list.map(svcRow)}
+                                  {list.length === 0 && <p className="px-3 py-1 text-[11px] italic text-slate-400">No services yet</p>}
+                                  {addHereBtn(sub.id, "Add service")}
+                                </div>
+                              ))}
+                              {subs.length === 0 && direct.length === 0 && (
+                                <p className="px-3 py-1 text-[11px] italic text-slate-400">No services yet</p>
+                              )}
+                              {subs.length === 0 && addHereBtn(parent.id, "Add service")}
+                            </div>
                           )}
                         </div>
-                      )}
-                      {customizedImage && (
-                        <div className="mt-3 relative h-28 w-44 overflow-hidden rounded-xl border border-slate-100">
-                          <img
-                            src={customizedImage}
-                            alt="Service preview"
-                            className="h-full w-full object-cover"
-                          />
+                      );
+                    })}
+
+                    {uncategorized.filter(svcMatches).length > 0 && (
+                      <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-2">
+                        <div className="flex items-center gap-2 px-2 py-1.5 text-xs font-bold text-rose-700">
+                          <AlertTriangle className="h-3.5 w-3.5" /> No category (hidden from customers)
                         </div>
-                      )}
-                    </div>
+                        {uncategorized.filter(svcMatches).map(svcRow)}
+                      </div>
+                    )}
 
-                    {/* Plans Manager Section - Matches standard service plans manager */}
-                    <div className="border-t border-slate-150 pt-5">
-                      <h4 className="font-display text-sm font-bold text-slate-800 mb-4 flex items-center gap-2">
-                        <span>📦</span> Manage Service Plans (For customized selection)
-                      </h4>
+                    {services.length === 0 && categories.length === 0 && (
+                      <div className="px-4 py-10 text-center">
+                        <Wrench className="mx-auto h-8 w-8 text-slate-300" />
+                        <p className="mt-2 text-sm font-semibold text-slate-500">No services yet</p>
+                        <p className="text-xs text-slate-400">Create a category first, then add services.</p>
+                      </div>
+                    )}
+                    {q && services.filter(svcMatches).length === 0 && (
+                      <p className="px-4 py-8 text-center text-sm text-slate-400">No service matches “{svcSearch}”.</p>
+                    )}
+                  </div>
+                </div>
 
-                      {/* Display current plans */}
-                      <div className="grid gap-3 sm:grid-cols-2 mb-5">
-                        {customizedPlans.map((p, idx) => (
-                          <div
-                            key={p.name}
-                            className="relative rounded-2xl border border-slate-200 p-4 hover:shadow-sm group bg-white"
-                          >
-                            <div className="flex items-start justify-between">
-                              <div>
-                                <h5 className="font-bold text-slate-900">{p.name}</h5>
-                                <div className="text-xs font-extrabold text-[#d91b5c] mt-0.5">
-                                  ₹{p.price} · {p.duration}
-                                </div>
-                              </div>
-                              <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <button
-                                  onClick={() => handleStartEditPlan(idx)}
-                                  className="p-1 rounded hover:bg-slate-100 text-slate-500"
-                                  title="Edit Plan"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  onClick={() => handleRemoveSvcPlan(idx)}
-                                  className="p-1 rounded hover:bg-rose-50 text-rose-500"
-                                  title="Delete Plan"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
+                {/* ───────── RIGHT: service editor ───────── */}
+                <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
+                  {activeServiceId ? (
+                    <>
+                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-6 py-5 md:px-8">
+                        <nav className="flex flex-wrap items-center gap-1 text-xs font-semibold text-slate-400">
+                          <span>Services</span>
+                          {selMain && (
+                            <>
+                              <ChevronRight className="h-3 w-3" />
+                              <span>
+                                {selMain.emoji} {selMain.title}
+                              </span>
+                            </>
+                          )}
+                          {selSub && (
+                            <>
+                              <ChevronRight className="h-3 w-3" />
+                              <span>
+                                {selSub.emoji} {selSub.title}
+                              </span>
+                            </>
+                          )}
+                          <ChevronRight className="h-3 w-3" />
+                          <span className="text-slate-600">{svcTitle.trim() || (isNewSvc ? "New" : "Untitled")}</span>
+                        </nav>
+                        <div className="mt-3 flex flex-wrap items-center gap-4">
+                          <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                            {svcImage ? (
+                              <img src={svcImage} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <Wrench className="h-6 w-6 text-[#cb9f5a]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="truncate font-display text-xl font-black text-[#002a22]">
+                                {isNewSvc ? "New service" : svcTitle || "Untitled"}
+                              </h3>
+                              {svcPricingMode === "custom_quote" ? (
+                                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                                  Custom quote
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                                  ₹{Number(svcPrice || 0).toLocaleString("en-IN")}
+                                </span>
+                              )}
+                              {svcPlans.length > 0 && (
+                                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                                  {svcPlans.length} plan{svcPlans.length === 1 ? "" : "s"}
+                                </span>
+                              )}
                             </div>
-                            <p className="text-2xs text-slate-400 line-clamp-2 mt-1.5">
-                              {p.description}
+                            <p className="mt-1 text-xs text-slate-500">
+                              {isNewSvc
+                                ? "Fill in the steps below and click “Create service”."
+                                : "Edit anything below, then click “Save changes”. Changes go live instantly."}
                             </p>
                           </div>
-                        ))}
-                        {customizedPlans.length === 0 && (
-                          <div className="col-span-full border border-dashed border-slate-200 rounded-2xl p-6 text-center text-xs text-slate-400 italic">
-                            No plans added yet. Add at least one plan below.
-                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-8 px-6 py-7 md:px-8">
+                        {section(
+                          1,
+                          "Basic details",
+                          "Name, where it appears and a short description.",
+                          <>
+                            <div>
+                              <label className={labelCls}>
+                                Service name <span className="text-rose-500">*</span>
+                              </label>
+                              <input
+                                value={svcTitle}
+                                onChange={(e) => setSvcTitle(e.target.value)}
+                                className={inputCls}
+                                placeholder="e.g. 2 BHK Furnished Deep Cleaning"
+                              />
+                            </div>
+                            <div>
+                              <label className={labelCls}>
+                                Category <span className="text-rose-500">*</span>
+                              </label>
+                              <select value={svcCatId} onChange={(e) => setSvcCatId(e.target.value)} className={`${inputCls} cursor-pointer`}>
+                                <option value="">— Choose where this service appears —</option>
+                                {mainCats.map((parent) => {
+                                  const subs = subsOf(parent.id);
+                                  return (
+                                    <optgroup key={parent.id} label={`${parent.emoji || ""} ${parent.title}`}>
+                                      <option value={parent.id}>
+                                        {parent.emoji} {parent.title}
+                                        {subs.length ? " (main)" : ""}
+                                      </option>
+                                      {subs.map((sub) => (
+                                        <option key={sub.id} value={sub.id}>
+                                          {"   ↳ "}
+                                          {sub.emoji} {sub.title}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  );
+                                })}
+                              </select>
+                            </div>
+                            <div>
+                              <label className={labelCls}>
+                                Description <span className="font-normal text-slate-400">(optional)</span>
+                              </label>
+                              <textarea
+                                value={svcDesc}
+                                onChange={(e) => setSvcDesc(e.target.value)}
+                                rows={3}
+                                className={`${inputCls} font-normal leading-relaxed`}
+                                placeholder="What the service covers, tools used, guarantees…"
+                              />
+                            </div>
+                          </>,
+                        )}
+
+                        {divider}
+
+                        {section(
+                          2,
+                          "Price & payment",
+                          "How the customer pays for this service.",
+                          <>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              {([
+                                { value: "fixed" as const, icon: <IndianRupee className="h-5 w-5" />, title: "Fixed price", desc: "Show a price. Customer books & pays online." },
+                                { value: "custom_quote" as const, icon: <ClipboardList className="h-5 w-5" />, title: "Custom quote", desc: "Hide price. Customer requests a free visit & quote." },
+                              ]).map((opt) => {
+                                const selected = svcPricingMode === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => {
+                                      setSvcPricingMode(opt.value);
+                                      if (opt.value === "custom_quote") {
+                                        setSvcPrice(0);
+                                        setSvcPaymentType("custom_quote");
+                                      } else if (svcPaymentType === "custom_quote") {
+                                        setSvcPaymentType("full");
+                                      }
+                                    }}
+                                    className={`relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 text-left transition-all ${
+                                      selected
+                                        ? opt.value === "fixed"
+                                          ? "border-emerald-500 bg-emerald-50/60"
+                                          : "border-amber-400 bg-amber-50/70"
+                                        : "border-slate-200 bg-white hover:border-slate-300"
+                                    }`}
+                                  >
+                                    <span
+                                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                                        selected ? (opt.value === "fixed" ? "bg-emerald-600 text-white" : "bg-amber-500 text-white") : "bg-slate-100 text-slate-500"
+                                      }`}
+                                    >
+                                      {opt.icon}
+                                    </span>
+                                    <span className="min-w-0 flex-1 pr-5">
+                                      <span className="block text-sm font-black text-slate-800">{opt.title}</span>
+                                      <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{opt.desc}</span>
+                                    </span>
+                                    <span
+                                      className={`absolute right-3.5 top-3.5 grid h-5 w-5 place-items-center rounded-full border-2 ${
+                                        selected ? "border-transparent bg-[#002a22] text-white" : "border-slate-300 bg-white"
+                                      }`}
+                                    >
+                                      {selected && <Check className="h-3 w-3" />}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {catIsQuote && svcPricingMode === "fixed" && (
+                              <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+                                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                                <span>
+                                  The category <b>{selCat?.title}</b> is set to custom quote, so customers will still see “Request a quote”. Change it
+                                  in the Categories tab if you want prices shown.
+                                </span>
+                              </div>
+                            )}
+
+                            {svcPricingMode === "fixed" ? (
+                              <>
+                                <div className="max-w-xs">
+                                  <label className={labelCls}>
+                                    Price <span className="text-rose-500">*</span>
+                                  </label>
+                                  <div className="relative">
+                                    <span className="pointer-events-none absolute left-4 top-1/2 mt-1 -translate-y-1/2 text-sm font-bold text-slate-400">₹</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      value={svcPrice || ""}
+                                      onChange={(e) => setSvcPrice(Number(e.target.value) || 0)}
+                                      className={`${inputCls} pl-8`}
+                                      placeholder="1999"
+                                    />
+                                  </div>
+                                  {svcPlans.length > 0 && (
+                                    <p className="mt-1.5 text-xs text-slate-400">Plans below have their own prices; this is the starting price.</p>
+                                  )}
+                                </div>
+                                <div>
+                                  <label className={labelCls}>Amount paid online at booking</label>
+                                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                    {([
+                                      { v: "full", t: "100%", d: "Full payment" },
+                                      { v: "deposit_50", t: "50%", d: "Half now" },
+                                      { v: "deposit_25", t: "25%", d: "Small advance" },
+                                      { v: "free_advance", t: "₹0", d: "Pay after service" },
+                                    ] as const).map((o) => {
+                                      const sel = (svcPaymentType === "custom_quote" ? "full" : svcPaymentType) === o.v;
+                                      return (
+                                        <button
+                                          key={o.v}
+                                          type="button"
+                                          onClick={() => setSvcPaymentType(o.v as any)}
+                                          className={`cursor-pointer rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
+                                            sel ? "border-[#002a22] bg-[#002a22] text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                                          }`}
+                                        >
+                                          <span className="block text-base font-black">{o.t}</span>
+                                          <span className={`block text-[11px] font-medium ${sel ? "text-white/70" : "text-slate-500"}`}>{o.d}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+                                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                                <span>
+                                  Prices (including plan prices) are hidden. Customers see <b>“Request free on-site quote”</b> with ₹0 advance;
+                                  requests arrive in your email and in <b>Inquiries</b>.
+                                </span>
+                              </div>
+                            )}
+                          </>,
+                        )}
+
+                        {divider}
+
+                        {section(
+                          3,
+                          "Cover image",
+                          "Photo shown on the service card. Optional.",
+                          <>
+                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold text-slate-500">
+                              <button
+                                type="button"
+                                onClick={() => setSvcImageInputMode("upload")}
+                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${svcImageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                              >
+                                Upload from device
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSvcImageInputMode("url")}
+                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${svcImageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                              >
+                                Paste image link
+                              </button>
+                            </div>
+                            <div className="flex flex-col gap-4 sm:flex-row sm:items-stretch">
+                              <div className="min-w-0 flex-1">
+                                {svcImageInputMode === "url" ? (
+                                  <input value={svcImage} onChange={(e) => setSvcImage(e.target.value)} className={`${inputCls} mt-0`} placeholder="https://…" />
+                                ) : (
+                                  <label className="group flex h-full min-h-[96px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
+                                    <input type="file" accept="image/*" onChange={handleUploadSvcImageFile} disabled={isUploadingSvcImage} className="hidden" />
+                                    {isUploadingSvcImage ? (
+                                      <span className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#cb9f5a] border-t-transparent" />
+                                        Uploading…
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <ImageIcon className="h-6 w-6 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
+                                        <span className="mt-1.5 text-xs font-bold text-slate-600">{svcImage ? "Choose a different image" : "Click to choose an image"}</span>
+                                        <span className="text-[11px] text-slate-400">JPG / PNG · max 5 MB</span>
+                                      </>
+                                    )}
+                                  </label>
+                                )}
+                              </div>
+                              <div className="relative h-24 w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-36">
+                                {svcImage ? (
+                                  <>
+                                    <img src={svcImage} alt="Cover preview" className="h-full w-full object-cover" />
+                                    <button
+                                      type="button"
+                                      onClick={() => setSvcImage("")}
+                                      className="absolute right-1.5 top-1.5 grid h-7 w-7 cursor-pointer place-items-center rounded-lg bg-black/55 text-white hover:bg-rose-600"
+                                      aria-label="Remove image"
+                                      title="Remove image"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="grid h-full place-items-center text-[11px] font-semibold text-slate-400">No image</span>
+                                )}
+                              </div>
+                            </div>
+                          </>,
+                        )}
+
+                        {divider}
+
+                        {section(
+                          4,
+                          "What's included",
+                          "Short points shown to customers. Click a point to edit it.",
+                          <>
+                            <div className="flex gap-2">
+                              <input
+                                value={svcIncludes}
+                                onChange={(e) => setSvcIncludes(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    addIncPoint();
+                                  }
+                                }}
+                                className={`${inputCls} mt-0 flex-1`}
+                                placeholder="e.g. Floor scrubbing — press Enter to add"
+                              />
+                              <button
+                                type="button"
+                                onClick={addIncPoint}
+                                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-200"
+                              >
+                                <Plus className="h-4 w-4" /> Add
+                              </button>
+                            </div>
+                            {svcIncList.length > 0 ? (
+                              <ul className="grid max-h-[260px] gap-1.5 overflow-y-auto pr-1 lg:grid-cols-2">
+                                {svcIncList.map((inc, idx) => {
+                                  const editing = svcIncEditIdx === idx;
+                                  const commit = () => {
+                                    if (svcIncEditVal.trim()) setSvcIncList((prev) => prev.map((it, i) => (i === idx ? svcIncEditVal.trim() : it)));
+                                    setSvcIncEditIdx(null);
+                                  };
+                                  return (
+                                    <li
+                                      key={idx}
+                                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-sm ${editing ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white"}`}
+                                    >
+                                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                                      {editing ? (
+                                        <input
+                                          value={svcIncEditVal}
+                                          onChange={(e) => setSvcIncEditVal(e.target.value)}
+                                          onBlur={commit}
+                                          onKeyDown={(e) => {
+                                            if (e.key === "Enter") {
+                                              e.preventDefault();
+                                              commit();
+                                            }
+                                          }}
+                                          autoFocus
+                                          className="min-w-0 flex-1 border-none bg-transparent font-semibold text-[#002a22] outline-none"
+                                        />
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSvcIncEditIdx(idx);
+                                            setSvcIncEditVal(inc);
+                                          }}
+                                          className="min-w-0 flex-1 cursor-text truncate text-left font-medium text-slate-700"
+                                          title={inc}
+                                        >
+                                          {inc}
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSvcIncList((prev) => prev.filter((_, i) => i !== idx));
+                                          if (editing) setSvcIncEditIdx(null);
+                                        }}
+                                        className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                        aria-label="Remove point"
+                                      >
+                                        <X className="h-3.5 w-3.5" />
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            ) : (
+                              <p className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">No points added yet.</p>
+                            )}
+                          </>,
+                        )}
+
+                        {divider}
+
+                        {section(
+                          5,
+                          "Plans",
+                          "Options the customer chooses between, e.g. Basic / Premium. Optional — leave empty if there is just one price.",
+                          renderPlanEditor(svcPlans, svcPricingMode === "custom_quote"),
+                        )}
+
+                        {divider}
+
+                        {section(
+                          6,
+                          "Notes for customer",
+                          "Shown on the service page before booking. Both optional.",
+                          <>
+                            <div>
+                              <label className={labelCls}>What the customer should keep ready</label>
+                              <textarea
+                                value={svcRequirements}
+                                onChange={(e) => setSvcRequirements(e.target.value)}
+                                rows={2}
+                                className={`${inputCls} font-normal`}
+                                placeholder="e.g. A bucket of water and a power socket near the work area"
+                              />
+                            </div>
+                            <div>
+                              <label className={labelCls}>Disclaimer</label>
+                              <textarea
+                                value={svcDisclaimer}
+                                onChange={(e) => setSvcDisclaimer(e.target.value)}
+                                rows={2}
+                                className={`${inputCls} font-normal`}
+                                placeholder="e.g. Please keep valuables locked away before the team arrives"
+                              />
+                            </div>
+                          </>,
+                        )}
+
+                        {divider}
+
+                        {section(
+                          7,
+                          "After-cleaning care",
+                          "Questions & answers shown after the service, e.g. “Drying time?” → “45–60 minutes”. Optional.",
+                          <>
+                            {svcPrecautions.length > 0 && (
+                              <ul className="space-y-2">
+                                {svcPrecautions.map((p, idx) => (
+                                  <li
+                                    key={idx}
+                                    className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 ${
+                                      editingPrecautionIdx === idx ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white"
+                                    }`}
+                                  >
+                                    <div className="min-w-0 text-sm">
+                                      <p className="font-bold text-slate-800">{p.title || p.q}</p>
+                                      <p className="mt-0.5 text-xs text-slate-500">{p.description || p.a}</p>
+                                    </div>
+                                    <div className="flex shrink-0 gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingPrecautionIdx(idx);
+                                          setNewPrecautionTitle(p.title || p.q || "");
+                                          setNewPrecautionDesc(p.description || p.a || "");
+                                        }}
+                                        className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                        aria-label="Edit"
+                                        title="Edit"
+                                      >
+                                        <Edit3 className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSvcPrecautions((prev) => prev.filter((_, i) => i !== idx));
+                                          if (editingPrecautionIdx === idx) {
+                                            setEditingPrecautionIdx(null);
+                                            setNewPrecautionTitle("");
+                                            setNewPrecautionDesc("");
+                                          }
+                                        }}
+                                        className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                        aria-label="Remove"
+                                        title="Remove"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                              <input
+                                value={newPrecautionTitle}
+                                onChange={(e) => setNewPrecautionTitle(e.target.value)}
+                                placeholder="Question, e.g. Drying time?"
+                                className={smallInputCls}
+                              />
+                              <input
+                                value={newPrecautionDesc}
+                                onChange={(e) => setNewPrecautionDesc(e.target.value)}
+                                placeholder="Answer, e.g. Let it air-dry for 45–60 minutes"
+                                className={smallInputCls}
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!newPrecautionTitle.trim() || !newPrecautionDesc.trim()) {
+                                      toast.error("Please fill both the question and the answer");
+                                      return;
+                                    }
+                                    const item = { title: newPrecautionTitle.trim(), description: newPrecautionDesc.trim() };
+                                    if (editingPrecautionIdx !== null) {
+                                      setSvcPrecautions((prev) => prev.map((x, i) => (i === editingPrecautionIdx ? item : x)));
+                                      setEditingPrecautionIdx(null);
+                                    } else {
+                                      setSvcPrecautions((prev) => [...prev, item]);
+                                    }
+                                    setNewPrecautionTitle("");
+                                    setNewPrecautionDesc("");
+                                  }}
+                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#002a22] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#003d31]"
+                                >
+                                  {editingPrecautionIdx !== null ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                                  {editingPrecautionIdx !== null ? "Update" : "Add"}
+                                </button>
+                                {(editingPrecautionIdx !== null || newPrecautionTitle || newPrecautionDesc) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingPrecautionIdx(null);
+                                      setNewPrecautionTitle("");
+                                      setNewPrecautionDesc("");
+                                    }}
+                                    className="grid w-10 cursor-pointer place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                                    aria-label="Clear"
+                                    title="Clear"
+                                  >
+                                    <X className="h-4 w-4" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </>,
                         )}
                       </div>
 
-                      {/* Add/Edit Plan form */}
-                      <div className="rounded-2xl border border-slate-100 bg-slate-50/50 p-4 space-y-4">
-                        <h5 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          {editingPlanIdx !== null
-                            ? "✏️ Edit Plan details"
-                            : "➕ Add new Plan to this item"}
-                        </h5>
-                        <div className="grid gap-3.5 sm:grid-cols-3">
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-450 uppercase">
-                              Plan Name
-                            </label>
-                            <input
-                              type="text"
-                              value={newPlanName}
-                              onChange={(e) => setNewPlanName(e.target.value)}
-                              placeholder="e.g. Express, Elite"
-                              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none bg-white focus:border-rose-450"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-450 uppercase">
-                              Price (₹)
-                            </label>
-                            <input
-                              type="number"
-                              value={newPlanPrice || ""}
-                              onChange={(e) => setNewPlanPrice(Number(e.target.value) || 0)}
-                              placeholder="Plan Price"
-                              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none bg-white focus:border-rose-450"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-450 uppercase">
-                              Duration
-                            </label>
-                            <input
-                              type="text"
-                              value={newPlanDuration}
-                              onChange={(e) => setNewPlanDuration(e.target.value)}
-                              placeholder="e.g. 1.5 hours, 3 hours"
-                              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none bg-white focus:border-rose-450"
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-bold text-slate-450 uppercase">
-                            Plan Description
-                          </label>
-                          <textarea
-                            rows={2}
-                            value={newPlanDesc}
-                            onChange={(e) => setNewPlanDesc(e.target.value)}
-                            placeholder="What does this plan cover?"
-                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none bg-white resize-none focus:border-rose-450"
-                          />
-                        </div>
-                        <div className="grid gap-3.5 sm:grid-cols-2">
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-450 uppercase">
-                              Includes (Point by point)
-                            </label>
-                            <div className="flex gap-2 mt-1">
-                              <input
-                                type="text"
-                                value={newPlanIncludes}
-                                onChange={(e) => setNewPlanIncludes(e.target.value)}
-                                placeholder="Add inclusion point..."
-                                className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none bg-white focus:border-rose-450"
-                              />
-                              <button
-                                onClick={() => {
-                                  if (newPlanIncludes.trim()) {
-                                    setNewPlanIncItems((prev) => [...prev, newPlanIncludes.trim()]);
-                                    setNewPlanIncludes("");
-                                  }
-                                }}
-                                className="rounded-xl bg-slate-200 hover:bg-slate-350 px-3.5 text-xs font-bold text-slate-800 transition-colors"
-                              >
-                                +
-                              </button>
-                            </div>
-                            <ul className="mt-2 space-y-1">
-                              {newPlanIncItems.map((item, idx) =>
-                                editingIncIdx === idx ? (
-                                  <li
-                                    key={idx}
-                                    className="flex items-center gap-2 text-2xs text-slate-500 bg-slate-50 border border-rose-350 rounded-lg px-2.5 py-1"
-                                  >
-                                    <input
-                                      type="text"
-                                      value={editIncVal}
-                                      onChange={(e) => setEditIncVal(e.target.value)}
-                                      className="bg-transparent border-none outline-none text-2xs w-full text-slate-800"
-                                      autoFocus
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") {
-                                          e.preventDefault();
-                                          if (editIncVal.trim()) {
-                                            setNewPlanIncItems((prev) =>
-                                              prev.map((it, i) =>
-                                                i === idx ? editIncVal.trim() : it,
-                                              ),
-                                            );
-                                            setEditingIncIdx(null);
-                                          }
-                                        } else if (e.key === "Escape") {
-                                          setEditingIncIdx(null);
-                                        }
-                                      }}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (editIncVal.trim()) {
-                                          setNewPlanIncItems((prev) =>
-                                            prev.map((it, i) =>
-                                              i === idx ? editIncVal.trim() : it,
-                                            ),
-                                          );
-                                          setEditingIncIdx(null);
-                                        }
-                                      }}
-                                      className="text-emerald-600 hover:font-bold text-xs"
-                                      title="Save edit"
-                                    >
-                                      ✓
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingIncIdx(null)}
-                                      className="text-rose-500 hover:font-bold text-xs"
-                                      title="Cancel edit"
-                                    >
-                                      &times;
-                                    </button>
-                                  </li>
-                                ) : (
-                                  <li
-                                    key={idx}
-                                    className="flex items-center justify-between text-2xs text-slate-500 bg-emerald-50/50 border border-emerald-100 rounded-lg px-2.5 py-1 group"
-                                  >
-                                    <span
-                                      className="truncate pr-2 cursor-pointer hover:underline"
-                                      title="Click to edit inline"
-                                      onClick={() => {
-                                        setEditingIncIdx(idx);
-                                        setEditIncVal(item);
-                                      }}
-                                    >
-                                      ✓ {item}
-                                    </span>
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingIncIdx(idx);
-                                          setEditIncVal(item);
-                                        }}
-                                        className="text-slate-400 hover:text-slate-650 text-2xs opacity-0 group-hover:opacity-100 transition-opacity"
-                                        title="Edit item"
-                                      >
-                                        ✏️
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setNewPlanIncItems((prev) =>
-                                            prev.filter((_, i) => i !== idx),
-                                          )
-                                        }
-                                        className="text-rose-500 hover:font-bold text-xs"
-                                        title="Delete item"
-                                      >
-                                        x
-                                      </button>
-                                    </div>
-                                  </li>
-                                ),
-                              )}
-                            </ul>
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-450 uppercase">
-                              Excludes (Point by point)
-                            </label>
-                            <div className="flex gap-2 mt-1">
-                              <input
-                                type="text"
-                                value={newPlanExcludes}
-                                onChange={(e) => setNewPlanExcludes(e.target.value)}
-                                placeholder="Add exclusion point..."
-                                className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none bg-white focus:border-rose-450"
-                              />
-                              <button
-                                onClick={() => {
-                                  if (newPlanExcludes.trim()) {
-                                    setNewPlanExcItems((prev) => [...prev, newPlanExcludes.trim()]);
-                                    setNewPlanExcludes("");
-                                  }
-                                }}
-                                className="rounded-xl bg-slate-200 hover:bg-slate-350 px-3.5 text-xs font-bold text-slate-800 transition-colors"
-                              >
-                                +
-                              </button>
-                            </div>
-                            <ul className="mt-2 space-y-1">
-                              {newPlanExcItems.map((item, idx) =>
-                                editingExcIdx === idx ? (
-                                  <li
-                                    key={idx}
-                                    className="flex items-center gap-2 text-2xs text-slate-500 bg-slate-50 border border-rose-350 rounded-lg px-2.5 py-1"
-                                  >
-                                    <input
-                                      type="text"
-                                      value={editExcVal}
-                                      onChange={(e) => setEditExcVal(e.target.value)}
-                                      className="bg-transparent border-none outline-none text-2xs w-full text-slate-800"
-                                      autoFocus
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") {
-                                          e.preventDefault();
-                                          if (editExcVal.trim()) {
-                                            setNewPlanExcItems((prev) =>
-                                              prev.map((it, i) =>
-                                                i === idx ? editExcVal.trim() : it,
-                                              ),
-                                            );
-                                            setEditingExcIdx(null);
-                                          }
-                                        } else if (e.key === "Escape") {
-                                          setEditingExcIdx(null);
-                                        }
-                                      }}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (editExcVal.trim()) {
-                                          setNewPlanExcItems((prev) =>
-                                            prev.map((it, i) =>
-                                              i === idx ? editExcVal.trim() : it,
-                                            ),
-                                          );
-                                          setEditingExcIdx(null);
-                                        }
-                                      }}
-                                      className="text-emerald-600 hover:font-bold text-xs"
-                                      title="Save edit"
-                                    >
-                                      ✓
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingExcIdx(null)}
-                                      className="text-rose-500 hover:font-bold text-xs"
-                                      title="Cancel edit"
-                                    >
-                                      &times;
-                                    </button>
-                                  </li>
-                                ) : (
-                                  <li
-                                    key={idx}
-                                    className="flex items-center justify-between text-2xs text-slate-500 bg-rose-50/50 border border-rose-100 rounded-lg px-2.5 py-1 group"
-                                  >
-                                    <span
-                                      className="truncate pr-2 cursor-pointer hover:underline"
-                                      title="Click to edit inline"
-                                      onClick={() => {
-                                        setEditingExcIdx(idx);
-                                        setEditExcVal(item);
-                                      }}
-                                    >
-                                      ✗ {item}
-                                    </span>
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingExcIdx(idx);
-                                          setEditExcVal(item);
-                                        }}
-                                        className="text-slate-400 hover:text-slate-650 text-2xs opacity-0 group-hover:opacity-100 transition-opacity"
-                                        title="Edit item"
-                                      >
-                                        ✏️
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setNewPlanExcItems((prev) =>
-                                            prev.filter((_, i) => i !== idx),
-                                          )
-                                        }
-                                        className="text-rose-500 hover:font-bold text-xs"
-                                        title="Delete item"
-                                      >
-                                        x
-                                      </button>
-                                    </div>
-                                  </li>
-                                ),
-                              )}
-                            </ul>
-                          </div>
-                        </div>
-
-                        <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                          {editingPlanIdx !== null && (
-                            <button
-                              onClick={handleCancelEditPlan}
-                              className="rounded-xl border border-slate-200 hover:bg-slate-100 px-4 py-2 text-xs font-bold text-slate-700 transition-colors"
-                            >
-                              Cancel
-                            </button>
-                          )}
+                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-6 py-4 backdrop-blur md:px-8">
+                        {!isNewSvc ? (
                           <button
-                            onClick={handleAddSvcPlan}
-                            className="rounded-xl bg-[#d91b5c] hover:bg-[#b01047] px-5 py-2 text-xs font-bold text-white transition-colors"
+                            type="button"
+                            onClick={() => handleDeleteService(activeServiceId)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-rose-600 transition-all hover:bg-rose-50"
                           >
-                            {editingPlanIdx !== null ? "Update Plan" : "Add Plan"}
+                            <Trash2 className="h-4 w-4" /> Delete service
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">
+                            Fields marked <span className="text-rose-500">*</span> are required.
+                          </span>
+                        )}
+                        <div className="flex gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const current = services.find((s) => s.id === activeServiceId);
+                              if (current) selectService(current);
+                              else {
+                                resetServiceDrafts();
+                                setActiveServiceId("");
+                              }
+                            }}
+                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
+                          >
+                            {isNewSvc ? "Cancel" : "Discard changes"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSaveService}
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-[#003d31] active:scale-95"
+                          >
+                            {isNewSvc ? <Plus className="h-4 w-4 text-[#cb9f5a]" /> : <Save className="h-4 w-4 text-[#cb9f5a]" />}
+                            {isNewSvc ? "Create service" : "Save changes"}
                           </button>
                         </div>
                       </div>
-                    </div>
-
-                    {/* Form Footer Action */}
-                    <div className="flex justify-end gap-3.5 border-t border-slate-100 pt-4">
+                    </>
+                  ) : (
+                    <div className="px-6 py-14 text-center md:px-10">
+                      <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#faf8f5] text-[#cb9f5a]">
+                        <Wrench className="h-7 w-7" />
+                      </div>
+                      <h3 className="mt-4 font-display text-xl font-black text-[#002a22]">Pick a service to edit</h3>
+                      <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                        Choose a service on the left, use “Add service” under any category, or create a new one.
+                      </p>
                       <button
                         type="button"
-                        onClick={handleSaveCustomized}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#d91b5c] hover:bg-[#b01047] px-6 py-3 text-sm font-bold text-white shadow-md transition-colors"
+                        onClick={triggerAddService}
+                        className="mt-6 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-[#003d31]"
                       >
-                        <Save className="h-4 w-4" /> Save Customized Clean Item
+                        <Plus className="h-4 w-4 text-[#cb9f5a]" /> New service
                       </button>
                     </div>
-                  </div>
-                ) : (
-                  <div className="flex h-64 flex-col items-center justify-center text-slate-400">
-                    <Layers className="h-10 w-10 text-slate-200 mb-2" />
-                    <p className="text-sm">
-                      Select an item from the sidebar to edit or click "+" to add.
-                    </p>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
-          {/* BOOKINGS TAB CONTROLS */}
+          {activeTab === "customized" && (() => {
+            const isNewItem = activeCustomizedId.startsWith("new-");
+            const q = customizedSearch.trim().toLowerCase();
+            const visibleItems = customizedServices.filter((s) => !q || String(s.title || "").toLowerCase().includes(q));
+            const labelCls = "block text-[13px] font-bold text-slate-700";
+            const inputCls =
+              "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+            const section = (num: number, title: string, hint: string, body: React.ReactNode) => (
+              <section className="grid gap-4 2xl:grid-cols-[210px_1fr] 2xl:gap-8">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
+                    {num}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-sm font-black text-[#002a22]">{title}</h4>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{hint}</p>
+                  </div>
+                </div>
+                <div className="min-w-0 space-y-4">{body}</div>
+              </section>
+            );
+            const divider = <div className="border-t border-slate-100" />;
+            const uploadCustomizedImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              if (file.size > 5 * 1024 * 1024) {
+                toast.error("Image is too large. Maximum size is 5 MB.");
+                return;
+              }
+              setIsUploadingCustomizedImage(true);
+              const toastId = toast.loading("Uploading image…");
+              try {
+                const formData = new FormData();
+                formData.append("file", file);
+                const res = await fetch(`${ADMIN_API_URL}/api/upload`, { method: "POST", headers: getAuthHeaders(), body: formData });
+                if (!res.ok) {
+                  const data = await res.json().catch(() => ({}));
+                  throw new Error(data.error || `Upload failed (${res.status})`);
+                }
+                const data = await res.json();
+                setCustomizedImage(data.url);
+                toast.success("Image uploaded!", { id: toastId });
+              } catch (err: any) {
+                toast.error(err.message || "Failed to upload image.", { id: toastId });
+              } finally {
+                setIsUploadingCustomizedImage(false);
+              }
+            };
+
+            return (
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[330px_1fr] 2xl:grid-cols-[360px_1fr]">
+                {/* ───────── LEFT: item list ───────── */}
+                <div className="h-fit overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-0">
+                  <div className="space-y-3.5 border-b border-slate-100 p-5">
+                    <div>
+                      <h3 className="text-base font-black text-[#002a22]">Customized clean items</h3>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">
+                        {customizedServices.length} items customers can pick & combine
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={triggerAddCustomized}
+                      className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#002a22] px-4 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-[0.98]"
+                    >
+                      <Plus className="h-4 w-4 text-[#cb9f5a]" /> New item
+                    </button>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        value={customizedSearch}
+                        onChange={(e) => setCustomizedSearch(e.target.value)}
+                        placeholder="Search items…"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-sm text-slate-700 outline-none transition-all focus:border-[#cb9f5a] focus:bg-white"
+                      />
+                      {customizedSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setCustomizedSearch("")}
+                          className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          aria-label="Clear search"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-[calc(100vh-300px)] min-h-[200px] space-y-1 overflow-y-auto p-3">
+                    {visibleItems.map((s) => {
+                      const active = activeCustomizedId === s.id;
+                      const planCount = (s.plans || []).length;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => selectCustomized(s)}
+                          className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl p-2 text-left transition-all ${
+                            active ? "bg-[#002a22] text-white shadow-sm" : "text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100">
+                            {s.image ? <img src={s.image} alt="" className="h-full w-full object-cover" /> : <Sparkles className="h-4 w-4 text-[#cb9f5a]" />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-bold">{s.title}</span>
+                            <span className={`block text-[11px] font-medium ${active ? "text-white/60" : "text-slate-400"}`}>
+                              {planCount} plan{planCount === 1 ? "" : "s"}
+                            </span>
+                          </span>
+                          <span className={`shrink-0 text-[12px] font-bold ${active ? "text-[#cb9f5a]" : "text-slate-500"}`}>
+                            ₹{Number(s.price || 0).toLocaleString("en-IN")}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {isNewItem && (
+                      <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[#cb9f5a] bg-[#faf8f5] p-2 text-[13px] font-bold text-[#9a7432]">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
+                          <Plus className="h-4 w-4" />
+                        </span>
+                        <span className="truncate">{customizedTitle.trim() || "New item…"}</span>
+                      </div>
+                    )}
+                    {customizedServices.length === 0 && !isNewItem && (
+                      <div className="px-4 py-10 text-center">
+                        <Sparkles className="mx-auto h-8 w-8 text-slate-300" />
+                        <p className="mt-2 text-sm font-semibold text-slate-500">No items yet</p>
+                        <p className="text-xs text-slate-400">Click “New item” to add one.</p>
+                      </div>
+                    )}
+                    {q && customizedServices.length > 0 && visibleItems.length === 0 && (
+                      <p className="px-4 py-8 text-center text-sm text-slate-400">No item matches “{customizedSearch}”.</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* ───────── RIGHT: editor ───────── */}
+                <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white font-sans shadow-sm">
+                  {activeCustomizedId ? (
+                    <>
+                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-6 py-5 md:px-8">
+                        <nav className="flex flex-wrap items-center gap-1 text-xs font-semibold text-slate-400">
+                          <span>Customized clean</span>
+                          <ChevronRight className="h-3 w-3" />
+                          <span className="text-slate-600">{customizedTitle.trim() || (isNewItem ? "New" : "Untitled")}</span>
+                        </nav>
+                        <div className="mt-3 flex flex-wrap items-center gap-4">
+                          <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                            {customizedImage ? (
+                              <img src={customizedImage} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <Sparkles className="h-6 w-6 text-[#cb9f5a]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="truncate font-display text-xl font-black text-[#002a22]">
+                                {isNewItem ? "New customized item" : customizedTitle || "Untitled"}
+                              </h3>
+                              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                                From ₹{Number(customizedPrice || 0).toLocaleString("en-IN")}
+                              </span>
+                              {customizedPlans.length > 0 && (
+                                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                                  {customizedPlans.length} plan{customizedPlans.length === 1 ? "" : "s"}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-xs text-slate-500">
+                              Customers pick items like this on the Customized Clean page and combine them into one booking.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-8 px-6 py-7 md:px-8">
+                        {section(
+                          1,
+                          "Basic details",
+                          "Name and starting price shown on the item card.",
+                          <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
+                            <div>
+                              <label className={labelCls}>
+                                Item name <span className="text-rose-500">*</span>
+                              </label>
+                              <input
+                                value={customizedTitle}
+                                onChange={(e) => setCustomizedTitle(e.target.value)}
+                                className={inputCls}
+                                placeholder="e.g. Balcony Cleaning"
+                              />
+                            </div>
+                            <div>
+                              <label className={labelCls}>Starting price</label>
+                              <div className="relative">
+                                <span className="pointer-events-none absolute left-4 top-1/2 mt-1 -translate-y-1/2 text-sm font-bold text-slate-400">₹</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={customizedPrice || ""}
+                                  onChange={(e) => setCustomizedPrice(Number(e.target.value) || 0)}
+                                  className={`${inputCls} pl-8`}
+                                  placeholder="389"
+                                />
+                              </div>
+                              <p className="mt-1.5 text-[11px] text-slate-400">Shown as “From ₹…”. Usually your cheapest plan.</p>
+                            </div>
+                          </div>,
+                        )}
+
+                        {divider}
+
+                        {section(
+                          2,
+                          "Payment",
+                          "How much the customer pays online when booking.",
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {([
+                              { v: "full", t: "100%", d: "Full payment" },
+                              { v: "deposit_50", t: "50%", d: "Half now" },
+                              { v: "deposit_25", t: "25%", d: "Small advance" },
+                              { v: "free_advance", t: "₹0", d: "Pay after service" },
+                            ] as const).map((o) => {
+                              const sel = customizedPaymentType === o.v;
+                              return (
+                                <button
+                                  key={o.v}
+                                  type="button"
+                                  onClick={() => setCustomizedPaymentType(o.v)}
+                                  className={`cursor-pointer rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
+                                    sel ? "border-[#002a22] bg-[#002a22] text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                                  }`}
+                                >
+                                  <span className="block text-base font-black">{o.t}</span>
+                                  <span className={`block text-[11px] font-medium ${sel ? "text-white/70" : "text-slate-500"}`}>{o.d}</span>
+                                </button>
+                              );
+                            })}
+                          </div>,
+                        )}
+
+                        {divider}
+
+                        {section(
+                          3,
+                          "Image",
+                          "Photo shown on the item card. Optional.",
+                          <>
+                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold text-slate-500">
+                              <button
+                                type="button"
+                                onClick={() => setCustomizedImageInputMode("upload")}
+                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${customizedImageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                              >
+                                Upload from device
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCustomizedImageInputMode("url")}
+                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${customizedImageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                              >
+                                Paste image link
+                              </button>
+                            </div>
+                            <div className="flex flex-col gap-4 sm:flex-row sm:items-stretch">
+                              <div className="min-w-0 flex-1">
+                                {customizedImageInputMode === "url" ? (
+                                  <input
+                                    value={customizedImage}
+                                    onChange={(e) => setCustomizedImage(e.target.value)}
+                                    className={`${inputCls} mt-0`}
+                                    placeholder="https://…"
+                                  />
+                                ) : (
+                                  <label className="group flex h-full min-h-[96px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
+                                    <input type="file" accept="image/*" onChange={uploadCustomizedImage} disabled={isUploadingCustomizedImage} className="hidden" />
+                                    {isUploadingCustomizedImage ? (
+                                      <span className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#cb9f5a] border-t-transparent" />
+                                        Uploading…
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <ImageIcon className="h-6 w-6 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
+                                        <span className="mt-1.5 text-xs font-bold text-slate-600">
+                                          {customizedImage ? "Choose a different image" : "Click to choose an image"}
+                                        </span>
+                                        <span className="text-[11px] text-slate-400">JPG / PNG · max 5 MB</span>
+                                      </>
+                                    )}
+                                  </label>
+                                )}
+                              </div>
+                              <div className="relative h-24 w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-36">
+                                {customizedImage ? (
+                                  <>
+                                    <img src={customizedImage} alt="Image preview" className="h-full w-full object-cover" />
+                                    <button
+                                      type="button"
+                                      onClick={() => setCustomizedImage("")}
+                                      className="absolute right-1.5 top-1.5 grid h-7 w-7 cursor-pointer place-items-center rounded-lg bg-black/55 text-white hover:bg-rose-600"
+                                      aria-label="Remove image"
+                                      title="Remove image"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="grid h-full place-items-center text-[11px] font-semibold text-slate-400">No image</span>
+                                )}
+                              </div>
+                            </div>
+                          </>,
+                        )}
+
+                        {divider}
+
+                        {section(
+                          4,
+                          "Plans",
+                          "Sizes or options the customer picks, e.g. Small / Medium / Large balcony, each with its own price.",
+                          renderPlanEditor(customizedPlans, false),
+                        )}
+                      </div>
+
+                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-6 py-4 backdrop-blur md:px-8">
+                        {!isNewItem ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomized(activeCustomizedId)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-rose-600 transition-all hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-4 w-4" /> Delete item
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">
+                            Fields marked <span className="text-rose-500">*</span> are required.
+                          </span>
+                        )}
+                        <div className="flex gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const current = customizedServices.find((x) => x.id === activeCustomizedId);
+                              if (current) selectCustomized(current);
+                              else {
+                                resetServiceDrafts();
+                                setActiveCustomizedId("");
+                              }
+                            }}
+                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
+                          >
+                            {isNewItem ? "Cancel" : "Discard changes"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSaveCustomized}
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-[#003d31] active:scale-95"
+                          >
+                            {isNewItem ? <Plus className="h-4 w-4 text-[#cb9f5a]" /> : <Save className="h-4 w-4 text-[#cb9f5a]" />}
+                            {isNewItem ? "Create item" : "Save changes"}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="px-6 py-14 text-center md:px-10">
+                      <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#faf8f5] text-[#cb9f5a]">
+                        <Sparkles className="h-7 w-7" />
+                      </div>
+                      <h3 className="mt-4 font-display text-xl font-black text-[#002a22]">Pick an item to edit</h3>
+                      <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                        These are the small services (balcony, fridge, sofa…) customers combine on the Customized Clean page.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={triggerAddCustomized}
+                        className="mt-6 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-[#003d31]"
+                      >
+                        <Plus className="h-4 w-4 text-[#cb9f5a]" /> New item
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {activeTab === "bookings" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
