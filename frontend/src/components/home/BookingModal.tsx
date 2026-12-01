@@ -43,7 +43,7 @@ import { todayLocalStr,
   type BookedSlotsResponse,
 } from "@/api/admin-api";
 import { RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
-import { auth, isFirebaseConfigured } from "@/utils/firebase";
+import { auth, isFirebaseConfigured, describeFirebaseSmsError } from "@/utils/firebase";
 import { fastReverseGeocode } from "@/utils/geocoding";
 import { GUNTUR_LOCATIONS } from "@/data/homeLocationData";
 import type { CartItem } from "@/data/homeServicesData";
@@ -473,13 +473,20 @@ export const BookingModal = memo(function BookingModal({
         setShowOtpVerification(true);
         sentViaFirebase = true;
       } catch (err: any) {
-        console.warn("Firebase Phone Auth failed, trying backend SMS gateway fallback:", err.message);
         try {
           if ((window as any).recaptchaVerifier) {
             (window as any).recaptchaVerifier.clear();
             (window as any).recaptchaVerifier = null;
           }
         } catch (e) {}
+        const info = describeFirebaseSmsError(err);
+        console.error(`[OTP] Firebase SMS failed (${info.code}): ${info.message}`);
+        if (info.userFacing) {
+          toast.error(info.message);
+          setOtpSentMessage(info.message);
+          setMobileOtpLoading(false);
+          return;
+        }
       }
     }
 
@@ -497,7 +504,7 @@ export const BookingModal = memo(function BookingModal({
         }
         setConfirmationResult(null); // Backend OTP session
         setOtpSentMessage(data?.message || `Verification code sent to +91 ${cleanPhone}.`);
-        toast.success("Verification code sent to your mobile phone via SMS!", { icon: "📨" });
+        toast.success(data?.message || "Verification code sent!", { icon: "📨" });
         setShowOtpVerification(true);
       } catch (err: any) {
         toast.error(err.message || "Failed to send OTP code. Please try again.");

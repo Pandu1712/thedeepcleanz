@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ADMIN_API_URL } from "@/api/admin-api";
-import { auth, isFirebaseConfigured } from "@/utils/firebase";
+import { auth, isFirebaseConfigured, describeFirebaseSmsError } from "@/utils/firebase";
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from "firebase/auth";
 
 export const Route = createFileRoute("/login")({
@@ -109,13 +109,19 @@ function LoginComponent() {
         toast.success(`6-digit verification code sent to +91 ${cleanPhone}!`, { icon: "📨" });
         sent = true;
       } catch (fbErr: any) {
-        console.warn("Firebase Phone Auth fallback to backend SMS:", fbErr.message);
         try {
           if ((window as any).loginRecaptchaVerifier) {
             (window as any).loginRecaptchaVerifier.clear();
             (window as any).loginRecaptchaVerifier = null;
           }
         } catch (e) {}
+        const info = describeFirebaseSmsError(fbErr);
+        console.error(`[OTP] Firebase SMS failed (${info.code}): ${info.message}`);
+        if (info.userFacing) {
+          setError(info.message);
+          setIsLoading(false);
+          return;
+        }
       }
     }
 
@@ -138,7 +144,8 @@ function LoginComponent() {
         setConfirmationResult(null);
         setOtpSent(true);
         setOtpTimer(45);
-        toast.success(`Verification code sent to +91 ${cleanPhone}!`, { icon: "📨" });
+        // Use the server's own message (it says whether it went by SMS or to the registered email)
+        toast.success(data?.message || `Verification code sent to +91 ${cleanPhone}!`, { icon: "📨" });
       } catch (err: any) {
         setError(err.message || "Could not send verification code. Please try again.");
         setIsLoading(false);

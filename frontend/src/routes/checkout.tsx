@@ -19,10 +19,10 @@ import {
   AlertCircle,
 } from "lucide-react";
 import Header from "@/components/Header";
-import { auth, isFirebaseConfigured } from "@/utils/firebase";
+import { auth, isFirebaseConfigured, describeFirebaseSmsError } from "@/utils/firebase";
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from "firebase/auth";
 import { fastReverseGeocode } from "@/utils/geocoding";
-import { todayLocalStr,
+import { fetchMyProfile, todayLocalStr,
   ADMIN_API_URL,
   STANDARD_TIME_SLOTS,
   normalizeTimeSlot,
@@ -143,6 +143,33 @@ function CheckoutPage() {
   const [otpTimer, setOtpTimer] = useState(0);
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
+
+  // Already-logged-in customer: the server confirms the login token, so their phone number is
+  // already verified. Skip the OTP step (each OTP SMS costs money) as long as they book with
+  // that same number. Changing the number still requires a new OTP.
+  useEffect(() => {
+    let cancelled = false;
+    fetchMyProfile()
+      .then((profile) => {
+        if (cancelled || !profile?.id) return;
+        const profilePhone = String(profile.phone || "").replace(/\D/g, "").slice(-10);
+        if (!/^[6-9]\d{9}$/.test(profilePhone)) return;
+        setOtpVerified(true);
+        setVerifiedPhone(profilePhone);
+        setVerifiedUserId(profile.id);
+        setPhone((current) => (current ? current : profilePhone));
+        if (profile.name && profile.name !== "Customer") {
+          setName((current) => (current ? current : profile.name));
+        }
+        if (profile.email && !String(profile.email).endsWith("@thedeepcleanerz.com")) {
+          setEmail((current) => (current ? current : profile.email));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Payment & Booking submission
   const [isProcessing, setIsProcessing] = useState(false);
@@ -509,13 +536,19 @@ function CheckoutPage() {
         toast.success(`6-digit SMS verification code sent to +91 ${cleanPhone}!`, { icon: "📨" });
         sent = true;
       } catch (fbErr: any) {
-        console.warn("Firebase SMS fallback to backend:", fbErr.message);
         try {
           if ((window as any).checkoutRecaptchaVerifier) {
             (window as any).checkoutRecaptchaVerifier.clear();
             (window as any).checkoutRecaptchaVerifier = null;
           }
         } catch (e) {}
+        const info = describeFirebaseSmsError(fbErr);
+        console.error(`[OTP] Firebase SMS failed (${info.code}): ${info.message}`);
+        if (info.userFacing) {
+          toast.error(info.message);
+          setOtpLoading(false);
+          return false;
+        }
       }
     }
 
@@ -532,7 +565,7 @@ function CheckoutPage() {
         setConfirmationResult(null);
         setOtpSent(true);
         setOtpTimer(45);
-        toast.success(`Verification code sent to +91 ${cleanPhone}!`, { icon: "📨" });
+        toast.success(data?.message || `Verification code sent to +91 ${cleanPhone}!`, { icon: "📨" });
       } catch (err: any) {
         toast.error(err.message || "Could not send OTP code. Please try again.");
         setOtpLoading(false);

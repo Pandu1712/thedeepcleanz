@@ -1876,19 +1876,38 @@ app.post(
       // 1. Fast2SMS
       const fast2smsKey = process.env.FAST2SMS_API_KEY;
       if (fast2smsKey) {
-        try {
-          const smsRes = await fetch("https://www.fast2sms.com/dev/bulkV2", {
-            method: "POST",
-            headers: { authorization: fast2smsKey, "Content-Type": "application/json" },
-            body: JSON.stringify({ route: "otp", variables_values: otp, numbers: cleanPhone }),
-          });
-          const data = await smsRes.json().catch(() => null);
-          if (smsRes.ok && data?.return === true) {
-            smsSent = true;
-            viaProvider = "Fast2SMS";
+        // Fast2SMS closed its "otp" route. Quick SMS (route "q", ~₹7/SMS) works without DLT.
+        // After DLT registration, add the DLT route here (~₹0.25/SMS) BEFORE the quick route.
+        const fast2smsAttempts = [
+          {
+            name: "quick",
+            body: {
+              route: "q",
+              message: `Your TheDeep CleanerZ verification code is ${otp}. Valid for 5 minutes. Do not share it with anyone.`,
+              flash: 0,
+              numbers: cleanPhone,
+            },
+          },
+        ];
+        for (const attempt of fast2smsAttempts) {
+          try {
+            const smsRes = await fetch("https://www.fast2sms.com/dev/bulkV2", {
+              method: "POST",
+              headers: { authorization: fast2smsKey, "Content-Type": "application/json" },
+              body: JSON.stringify(attempt.body),
+            });
+            const data = await smsRes.json().catch(() => null);
+            if (smsRes.ok && data?.return === true) {
+              smsSent = true;
+              viaProvider = "Fast2SMS";
+              break;
+            }
+            console.warn(
+              `[SMS] Fast2SMS ${attempt.name} route not available (${data?.status_code || smsRes.status}): ${data?.message || "unknown error"}`,
+            );
+          } catch (err) {
+            console.error(`Fast2SMS ${attempt.name} route failed:`, err.message);
           }
-        } catch (err) {
-          console.error("Fast2SMS API failed:", err.message);
         }
       }
 
@@ -1927,12 +1946,29 @@ app.post(
         }
         if (fallbackEmail) {
           try {
-            await require("./utils/mailer").sendMobileOtpEmail(fallbackEmail, otp, cleanPhone);
-            viaProvider = "email";
+            const mailRes = await require("./utils/mailer").sendMobileOtpEmail(fallbackEmail, otp, cleanPhone);
+            // The mailer returns { success: false } instead of throwing, so check the result
+            if (mailRes && mailRes.success) viaProvider = "email";
+            else console.error("Fallback Email failed:", mailRes?.error || "unknown error");
           } catch (err) {
             console.error("Fallback Email failed:", err.message);
           }
         }
+      }
+
+      // Nothing was delivered: say so instead of pretending the code was sent.
+      // (On localhost the code is printed in the server console for testing.)
+      const isLocalDev = ["localhost", "127.0.0.1"].includes(String(req.hostname || ""));
+      if (!smsSent && viaProvider !== "email" && !isLocalDev) {
+        console.error(
+          "[OTP] Could not deliver mobile OTP: no SMS gateway configured (FAST2SMS_API_KEY / TWILIO_*) and no verified email on file.",
+        );
+        return res.status(503).json({
+          error:
+            "SMS service is temporarily unavailable, so we could not send your verification code. Please try again later or call us to book.",
+          smsSent: false,
+          viaProvider: "none",
+        });
       }
 
       return res.json({
