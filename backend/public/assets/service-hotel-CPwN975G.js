@@ -1,0 +1,1 @@
+import{r as e}from"./sparkles-P1maVI3r.js";var t=e(`circle-x`,[[`circle`,{cx:`12`,cy:`12`,r:`10`,key:`1mglay`}],[`path`,{d:`m15 9-6 6`,key:`1uzhvr`}],[`path`,{d:`m9 9 6 6`,key:`z0biqf`}]]),n=`/assets/service-hotel-DJ4tlkh0.jpg`;export{t as n,n as t};
