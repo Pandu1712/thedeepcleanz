@@ -3256,6 +3256,25 @@ app.put("/api/categories/:id", requireAdmin, async (req, res) => {
   }
 });
 
+// Set the display order of one row of categories (main categories, or the sub-categories of
+// one main category). Body: { ids: [firstId, secondId, ...] }
+app.post("/api/categories/reorder", requireAdmin, async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+    if (ids.length === 0) return res.status(400).json({ error: "Nothing to reorder." });
+    if (new Set(ids).size !== ids.length) return res.status(400).json({ error: "Duplicate categories in the new order." });
+    const cats = await db.getCategories();
+    const known = new Set(cats.map((c) => c.id));
+    const missing = ids.filter((id) => !known.has(id));
+    if (missing.length) return res.status(404).json({ error: "A category in this list no longer exists. Please refresh." });
+    await db.reorderCategories(ids);
+    broadcastLive("CATALOG_UPDATED", { action: "category_reorder" });
+    res.json({ ok: true, categories: await db.getCategories() });
+  } catch (err) {
+    adminErrorResponse(res, err, "Could not save the new order");
+  }
+});
+
 app.delete("/api/categories/:id", requireAdmin, async (req, res) => {
   try {
     await db.deleteCategory(req.params.id);

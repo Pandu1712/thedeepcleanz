@@ -112,6 +112,8 @@ export type AdminCategory = {
   parentId?: string | null;
   includes?: string[];
   paymentType?: "fixed" | "custom_quote" | string;
+  /** display position chosen by the admin (1 = first) */
+  sortOrder?: number;
 };
 export type ServicePlan = {
   name: string;
@@ -676,6 +678,17 @@ export async function updateCategory(
   });
   if (!res.ok) throw await readError(res, `Update category failed: ${res.status}`);
   return (await res.json()).category as AdminCategory;
+}
+
+/** Save a new display order for one row of categories (ids in order: 1st, 2nd, 3rd …). */
+export async function reorderCategories(ids: string[]): Promise<AdminCategory[]> {
+  const res = await fetch(`${ADMIN_API_URL}/api/categories/reorder`, {
+    method: "POST",
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ ids }),
+  });
+  if (!res.ok) throw await readError(res, `Saving the order failed: ${res.status}`);
+  return ((await res.json()).categories || []) as AdminCategory[];
 }
 
 export async function deleteCategory(id: string): Promise<boolean> {

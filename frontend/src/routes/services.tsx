@@ -121,7 +121,6 @@ const getServiceCardImage = (s: Service) => {
   return s.image || s.img || "/images/service-card-1.jpg";
 };
 
-const SUB_CATEGORY_ORDER = ["furnished", "vacant", "bungalow-villa"];
 
 const getSubCategoryImage = (subId: string) => {
   if (subId === "furnished") return "/images/service-house.jpg";
@@ -162,15 +161,8 @@ function ServicesComponent() {
 
   const parentCategoriesWithSubServices = useMemo(() => {
     const parents = categories.filter((c) => !c.parentId);
-    const order = ["full-house", "customized", "commercial"];
-    const sortedCats = [...parents].sort((a, b) => {
-      const idxA = order.indexOf(a.id);
-      const idxB = order.indexOf(b.id);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      if (idxA !== -1) return -1;
-      if (idxB !== -1) return 1;
-      return 0;
-    });
+    // Order exactly as set by the admin (Categories tab ◀ ▶); the API already sends it sorted
+    const sortedCats = parents;
 
     return sortedCats.map((parent) => {
       const childCats = categories.filter((c) => c.parentId === parent.id);
@@ -193,15 +185,8 @@ function ServicesComponent() {
   }, [parentCategoriesWithSubServices]);
 
   const subCategories = useMemo(() => {
-    const subs = categories.filter((c) => c.parentId === selectedCatId);
-    return [...subs].sort((a, b) => {
-      const idxA = SUB_CATEGORY_ORDER.indexOf(a.id);
-      const idxB = SUB_CATEGORY_ORDER.indexOf(b.id);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      if (idxA !== -1) return -1;
-      if (idxB !== -1) return 1;
-      return a.title.localeCompare(b.title);
-    });
+    // sub-categories in the order set by the admin
+    return categories.filter((c) => c.parentId === selectedCatId);
   }, [categories, selectedCatId]);
 
   useEffect(() => {

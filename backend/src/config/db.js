@@ -509,6 +509,17 @@ async function initDb() {
       console.log("Altered categories table to add payment_type column.");
     }
 
+    // Display order chosen by the admin (1 = shown first). Existing rows start in the order
+    // the website already used, so nothing moves until the admin changes it.
+    const hasSortOrder = catColumns.some((c) => c.Field === "sort_order");
+    if (!hasSortOrder) {
+      await query("ALTER TABLE categories ADD COLUMN sort_order INT DEFAULT 0");
+      await query(
+        "UPDATE categories SET sort_order = CASE id WHEN 'full-house' THEN 1 WHEN 'customized' THEN 2 WHEN 'commercial' THEN 3 WHEN 'furnished' THEN 1 WHEN 'vacant' THEN 2 WHEN 'bungalow-villa' THEN 3 ELSE 10 END",
+      );
+      console.log("Altered categories table to add sort_order column.");
+    }
+
     // Alter table services to add columns if they don't exist
     const svcColumns = await query("SHOW COLUMNS FROM services");
     const hasSvcImage = svcColumns.some((c) => c.Field === "image");
@@ -764,23 +775,33 @@ module.exports = {
   async getCategories() {
     const cached = getCached("categories");
     if (cached) return cached;
-    const rows = await query("SELECT * FROM categories");
-    const result = rows.map((r) => ({
-      ...r,
-      paymentType: r.payment_type || "fixed",
-      includes: typeof r.includes === "string" ? JSON.parse(r.includes) : r.includes || [],
-    }));
+    const rows = await query("SELECT * FROM categories ORDER BY sort_order ASC");
+    const result = rows
+      .map((r, i) => ({
+        ...r,
+        paymentType: r.payment_type || "fixed",
+        includes: typeof r.includes === "string" ? JSON.parse(r.includes) : r.includes || [],
+        sortOrder: Number(r.sort_order) || 0,
+        _row: i,
+      }))
+      // admin-chosen order first; ties keep the database order
+      .sort((a, b) => a.sortOrder - b.sortOrder || a._row - b._row)
+      .map(({ _row, ...c }) => c);
     setCache("categories", result);
     return result;
   },
   async addCategory({ id, title, tagline, emoji, image, parentId, includes, paymentType }) {
     invalidateCache("categories", "services", "catalog");
     const pType = paymentType || "fixed";
+    // a new category goes to the end of its row (after its siblings)
+    const existing = await query("SELECT * FROM categories");
+    const siblings = existing.filter((c) => (c.parentId || null) === (parentId || null));
+    const sortOrder = siblings.reduce((m, c) => Math.max(m, Number(c.sort_order) || 0), 0) + 1;
     await query(
-      "INSERT INTO categories (id, title, tagline, emoji, image, parentId, includes, payment_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      [id, title, tagline || "", emoji || "✨", image || null, parentId || null, JSON.stringify(includes || []), pType],
+      "INSERT INTO categories (id, title, tagline, emoji, image, parentId, includes, payment_type, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [id, title, tagline || "", emoji || "✨", image || null, parentId || null, JSON.stringify(includes || []), pType, sortOrder],
     );
-    return { id, title, tagline: tagline || "", emoji: emoji || "✨", image: image || null, parentId: parentId || null, includes: includes || [], paymentType: pType };
+    return { id, title, tagline: tagline || "", emoji: emoji || "✨", image: image || null, parentId: parentId || null, includes: includes || [], paymentType: pType, sortOrder };
   },
   async updateCategory(id, patch) {
     invalidateCache("categories", "services", "catalog");
@@ -840,6 +861,15 @@ module.exports = {
     invalidateCache("categories", "services", "catalog");
     return { id, ...next };
   },
+  // ids in the new display order (1st, 2nd, 3rd ...) for one row of siblings
+  async reorderCategories(ids) {
+    invalidateCache("categories", "services", "catalog");
+    for (let i = 0; i < ids.length; i++) {
+      await query("UPDATE categories SET sort_order = ? WHERE id = ?", [i + 1, ids[i]]);
+    }
+    return true;
+  },
+
   async deleteCategory(id) {
     // services.categoryId has ON DELETE CASCADE, so the services go too. Sub-categories are
     // moved to the top level instead of being left pointing at a missing parent.

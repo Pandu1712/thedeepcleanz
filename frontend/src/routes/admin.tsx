@@ -98,6 +98,7 @@ import { fetchAdminCatalogStrict, fetchCustomizedServicesStrict, fetchRecentTran
   createCategory,
   updateCategory,
   deleteCategory,
+  reorderCategories,
   createService,
   updateService,
   deleteService,
@@ -2156,6 +2157,43 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   };
 
   // Lists are full-width with the edit form below them: bring the form into view after a click.
+  // Move a category one place earlier (-1) or later (+1) among its siblings and save the order
+  const [reorderingCat, setReorderingCat] = useState(false);
+  const moveCategory = async (id: string, dir: -1 | 1) => {
+    if (reorderingCat) return;
+    const cat = categories.find((c) => c.id === id);
+    if (!cat) return;
+    const parentKey = cat.parentId && categories.some((p) => p.id === cat.parentId) ? cat.parentId : null;
+    const siblings = categories.filter((c) =>
+      parentKey ? c.parentId === parentKey : !c.parentId || !categories.some((p) => p.id === c.parentId),
+    );
+    const i = siblings.findIndex((c) => c.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= siblings.length) return;
+    const ids = siblings.map((c) => c.id);
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    const previous = categories;
+    // show the new order immediately
+    const pos = new Map(ids.map((cid, k) => [cid, k + 1]));
+    setCategories((prev) =>
+      prev
+        .map((c, k) => ({ c: pos.has(c.id) ? { ...c, sortOrder: pos.get(c.id) } : c, k }))
+        .sort((a, b) => (a.c.sortOrder ?? 0) - (b.c.sortOrder ?? 0) || a.k - b.k)
+        .map((x) => x.c),
+    );
+    setReorderingCat(true);
+    try {
+      const saved = await reorderCategories(ids);
+      if (saved.length) setCategories(saved);
+      toast.success("Order saved — the website shows this order now", { id: "cat-order" });
+    } catch (err: any) {
+      setCategories(previous);
+      toast.error(err?.message || "Could not save the new order");
+    } finally {
+      setReorderingCat(false);
+    }
+  };
+
   const scrollToId = (id: string) =>
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
 
@@ -3858,6 +3896,43 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
             const q = catSearch.trim().toLowerCase();
             const matches = (c: AdminCategory) => !q || (c.title || "").toLowerCase().includes(q);
             const visibleMains = mainCats.filter((m) => matches(m) || subsOf(m.id).some(matches));
+            // "#2  ◀ ▶" — position among its siblings + move buttons (plain helper, not a component)
+            const orderCtl = (c: AdminCategory, siblings: AdminCategory[], dark: boolean) => {
+              const i = siblings.findIndex((x) => x.id === c.id);
+              const btn = `grid h-7 w-7 cursor-pointer place-items-center rounded-lg transition-all disabled:cursor-not-allowed disabled:opacity-30 ${
+                dark ? "bg-white/10 text-white hover:bg-white/20" : "border border-slate-200 bg-white text-slate-600 hover:border-[#cb9f5a] hover:text-[#002a22]"
+              }`;
+              return (
+                <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                  <span
+                    className={`mr-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-black ${dark ? "bg-[#cb9f5a] text-[#002a22]" : "bg-[#002a22] text-[#cb9f5a]"}`}
+                    title="Position on the website"
+                  >
+                    #{i + 1}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={i <= 0 || reorderingCat}
+                    onClick={() => moveCategory(c.id, -1)}
+                    className={btn}
+                    aria-label="Move earlier"
+                    title="Move earlier (show before)"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={i >= siblings.length - 1 || reorderingCat}
+                    onClick={() => moveCategory(c.id, 1)}
+                    className={btn}
+                    aria-label="Move later"
+                    title="Move later (show after)"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            };
             const parentCat = catParentId ? categories.find((c) => c.id === catParentId) : undefined;
             const currentSubs = !isNewCat && !isSubCat ? subsOf(activeCategoryId) : [];
             const directSvcCount = !isNewCat ? svcCountOf(activeCategoryId) : 0;
@@ -3985,14 +4060,17 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           <p className={`mt-1 text-xs font-semibold ${isOpen ? "text-white/60" : "text-slate-500"}`}>
                             {subs.length} sub-categor{subs.length === 1 ? "y" : "ies"} · {svcTotal} service{svcTotal === 1 ? "" : "s"}
                           </p>
-                          <span
-                            className={`mt-4 inline-flex items-center gap-1 text-xs font-bold ${
-                              isOpen ? "text-[#cb9f5a]" : "text-[#9a7432] group-hover:text-[#7a5a22]"
-                            }`}
-                          >
-                            {isOpen ? "Opened below" : "Click to open"}
-                            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
-                          </span>
+                          <div className="mt-4 flex items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 text-xs font-bold ${
+                                isOpen ? "text-[#cb9f5a]" : "text-[#9a7432] group-hover:text-[#7a5a22]"
+                              }`}
+                            >
+                              {isOpen ? "Opened below" : "Click to open"}
+                              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
+                            </span>
+                            {orderCtl(parent, mainCats, isOpen)}
+                          </div>
                         </div>
                       );
                     })}
@@ -4015,9 +4093,9 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                   {categories.length > 0 && q && visibleMains.length === 0 && (
                     <p className="px-4 pb-8 text-center text-sm text-slate-400">No category matches “{catSearch}”.</p>
                   )}
-                  {categories.length > 0 && !openCatGroup && visibleMains.length > 0 && (
+                  {categories.length > 0 && visibleMains.length > 0 && (
                     <p className="px-6 pb-6 text-center text-xs font-semibold text-slate-400">
-                      Click a category card to see its sub-categories and services.
+                      Click a card to see its sub-categories and services · use ◀ ▶ to change the order (#1 is shown first on the website).
                     </p>
                   )}
                 </div>
@@ -4127,7 +4205,11 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                         <Edit3 className="h-3.5 w-3.5" /> {isSubActive ? "Editing" : "Edit"}
                                       </button>
                                     </div>
-                                    <div className="mt-3 border-t border-slate-100 pt-2">
+                                    <div className="mt-2.5 flex items-center justify-between">
+                                      <span className="text-[11px] font-semibold text-slate-400">Position inside {parent.title}</span>
+                                      {orderCtl(sub, subs, false)}
+                                    </div>
+                                    <div className="mt-2.5 border-t border-slate-100 pt-2">
                                       {subSvcs.slice(0, 5).map(svcLine)}
                                       {subSvcs.length > 5 && (
                                         <p className="px-2 pt-1 text-[11px] font-semibold text-slate-400">+ {subSvcs.length - 5} more in the Services tab</p>

@@ -757,15 +757,8 @@ function Index() {
 
   const parentCategoriesWithSubServices = useMemo(() => {
     const parentCats = categories.filter((c) => !c.parentId);
-    const order = ["full-house", "customized", "commercial"];
-    const sortedCats = [...parentCats].sort((a, b) => {
-      const idxA = order.indexOf(a.id);
-      const idxB = order.indexOf(b.id);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      if (idxA !== -1) return -1;
-      if (idxB !== -1) return 1;
-      return 0;
-    });
+    // Order exactly as set by the admin (Categories tab ◀ ▶); the API already sends it sorted
+    const sortedCats = parentCats;
 
     return sortedCats.map((parent) => {
       const childCats = categories.filter((c) => c.parentId === parent.id);
