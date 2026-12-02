@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
+import { bookingMoney, rupees } from "@/utils/bookingMoney";
 import {
   Sparkles,
   X,
@@ -913,7 +914,8 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   }, [activeCategoryId, categories, services]);
 
   const chartData = useMemo(() => {
-    let result = [...bookings];
+    // cancelled bookings are neither orders nor revenue
+    let result = bookings.filter((b) => b.jobStatus !== "Cancelled");
     const parsedBookings = result.map(b => {
       let dateObj: Date;
       let dateStr = "";
@@ -2506,7 +2508,8 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
 
   // Metrics calculation
   const totalRevenue = useMemo(() => {
-    return bookings.reduce((sum, b) => sum + (Number(b.total) || 0), 0);
+    // cancelled bookings are not revenue
+    return bookings.reduce((sum, b) => sum + (b.jobStatus === "Cancelled" ? 0 : Number(b.total) || 0), 0);
   }, [bookings]);
 
   const activeServicesCount = services.length;
@@ -6065,6 +6068,32 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                 </button>
               </div>
 
+              {/* MONEY SUMMARY — real stored amounts, cancelled bookings excluded from value/due */}
+              {(() => {
+                const all = bookings.map((b) => bookingMoney(b));
+                const active = all.filter((m) => !m.cancelled);
+                const value = active.reduce((s2, m) => s2 + m.total, 0);
+                const collected = all.reduce((s2, m) => s2 + m.paid, 0) - all.reduce((s2, m) => s2 + m.refunded, 0);
+                const due = active.reduce((s2, m) => s2 + m.due, 0);
+                const refunded = all.reduce((s2, m) => s2 + m.refunded, 0);
+                const dueCount = active.filter((m) => m.due > 0).length;
+                const tile = (label: string, val: string, sub: string, tone: string) => (
+                  <div className={`rounded-xl border px-4 py-3 ${tone}`}>
+                    <p className="text-[10px] font-black uppercase tracking-wider opacity-70">{label}</p>
+                    <p className="mt-0.5 text-lg font-black">{val}</p>
+                    <p className="text-[11px] font-semibold opacity-70">{sub}</p>
+                  </div>
+                );
+                return (
+                  <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    {tile("Booking value", rupees(value), `${active.length} active booking${active.length === 1 ? "" : "s"}`, "border-slate-200 bg-slate-50 text-slate-800")}
+                    {tile("Collected", rupees(collected), "paid online / marked paid, minus refunds", "border-emerald-200 bg-emerald-50 text-emerald-800")}
+                    {tile("Balance due", rupees(due), `${dueCount} booking${dueCount === 1 ? "" : "s"} with money to collect`, "border-rose-200 bg-rose-50 text-[#b0174a]")}
+                    {tile("Refunded", rupees(refunded), "to customers after cancellation", "border-amber-200 bg-amber-50 text-amber-800")}
+                  </div>
+                );
+              })()}
+
               {/* LIVE STAFF OPERATIONS & WORK TRACKING HUB */}
               <div className="mb-6 rounded-2xl bg-gradient-to-br from-[#002a22] via-[#01382c] to-[#001c17] p-5 text-white shadow-lg border border-[#cb9f5a]/30">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-4">
@@ -6332,20 +6361,13 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                   </thead>
                   <tbody>
                     {filteredBookings.map((b) => {
-                      const isFullyPaid =
-                        typeof b.paymentStatus === "string" &&
-                        b.paymentStatus.includes("Paid In Full");
-                      const isPaid =
-                        typeof b.paymentStatus === "string" &&
-                        (b.paymentStatus.includes("Paid") || b.paymentStatus.includes("Success"));
+                      // real amounts stored by the server (never a guess like "25% of total")
+                      const money = bookingMoney(b);
+                      const isFullyPaid = money.fullyPaid;
+                      const isPaid = money.paid > 0;
                       const isCod = !isPaid && !isFullyPaid;
-
-                      const paidAmount = isFullyPaid
-                        ? b.total
-                        : isPaid
-                          ? Math.round(b.total * 0.25)
-                          : 0;
-                      const balanceAmount = b.total - paidAmount;
+                      const paidAmount = money.paid;
+                      const balanceAmount = money.due;
 
                       const statusBorderColor = isFullyPaid
                         ? "border-l-4 border-l-emerald-500"
@@ -6731,14 +6753,26 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                   Survey &amp; Estimate
                                 </div>
                               ) : (
-                                <div className="text-[10px] text-slate-500 font-bold space-y-0.5">
+                                <div className="space-y-0.5 text-right text-[10px] font-bold text-slate-500">
                                   <div>
-                                    Paid:{" "}
-                                    <span className="font-black text-slate-700">₹{paidAmount}</span>
+                                    Total: <span className="font-black text-slate-700">{rupees(money.total)}</span>
                                   </div>
-                                  <div className="text-[#d91b5c] bg-rose-50 border border-rose-100/50 px-1.5 py-0.5 rounded font-black text-[9px] uppercase tracking-wide inline-block mt-0.5">
-                                    Balance: ₹{balanceAmount}
+                                  <div>
+                                    Paid: <span className="font-black text-emerald-700">{rupees(paidAmount)}</span>
                                   </div>
+                                  {money.cancelled ? (
+                                    <div className="mt-0.5 inline-block rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-slate-600">
+                                      Cancelled{money.refunded > 0 ? ` · Refund ${rupees(money.refunded)}` : ""}
+                                    </div>
+                                  ) : balanceAmount > 0 ? (
+                                    <div className="mt-0.5 inline-block rounded border border-rose-100/50 bg-rose-50 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#d91b5c]">
+                                      Due: {rupees(balanceAmount)}
+                                    </div>
+                                  ) : (
+                                    <div className="mt-0.5 inline-block rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-emerald-700">
+                                      Nothing due
+                                    </div>
+                                  )}
                                 </div>
                               )}
 

@@ -56,7 +56,7 @@ export default function CartDrawer({
             price: cs.price,
             img:
               cs.image ||
-              "https://images.unsplash.com/photo-1621905252507-b354bc25edac?auto=format&fit=crop&w=150&q=80",
+              "/images/service-interior.jpg",
             desc: cs.tagline || "Exclusive premium customized package",
           });
         }

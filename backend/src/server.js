@@ -2,6 +2,7 @@ require("dotenv").config({
   path: require("path").join(__dirname, "..", ".env"),
 });
 const path = require("path");
+const zlib = require("zlib");
 
 // Process level safety guards against unexpected backend crashes
 process.on("unhandledRejection", (reason, promise) => {
@@ -398,6 +399,55 @@ app.get(["/manifest.json", "/manifest.webmanifest"], (req, res) => {
     }
   }
   res.status(404).send("{}");
+});
+
+// Compressed JS/CSS: website files are compressed once (Brotli, or gzip for older browsers),
+// kept in memory and sent with a 1-year cache (file names change on every build). Cuts the
+// download roughly 4x so the site opens fast on mobile data. Uses Node's built-in zlib.
+const compressedAssets = new Map(); // `${file}|${mtime}|${encoding}` -> Promise<Buffer>
+app.get(/^\/assets\/[\w.-]+\.(js|css)$/, (req, res, next) => {
+  const accept = String(req.headers["accept-encoding"] || "");
+  const encoding = /\bbr\b/.test(accept) ? "br" : /\bgzip\b/.test(accept) ? "gzip" : null;
+  if (!encoding) return next();
+  let file = null;
+  for (const dir of candidatePublicDirs) {
+    const p = path.join(dir, "assets", path.basename(req.path));
+    if (fs.existsSync(p)) { file = p; break; }
+  }
+  if (!file) return next(); // let the fallbacks below handle old file names
+  let stat;
+  try { stat = fs.statSync(file); } catch { return next(); }
+  const key = `${file}|${stat.mtimeMs}|${encoding}`;
+  if (!compressedAssets.has(key)) {
+    compressedAssets.set(
+      key,
+      fs.promises.readFile(file).then(
+        (buf) =>
+          new Promise((resolve, reject) => {
+            const done = (err, out) => (err ? reject(err) : resolve(out));
+            if (encoding === "br") {
+              zlib.brotliCompress(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }, done);
+            } else {
+              zlib.gzip(buf, { level: 9 }, done);
+            }
+          }),
+      ),
+    );
+  }
+  compressedAssets
+    .get(key)
+    .then((body) => {
+      res.setHeader("Content-Type", file.endsWith(".css") ? "text/css; charset=utf-8" : "application/javascript; charset=utf-8");
+      res.setHeader("Content-Encoding", encoding);
+      res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("Content-Length", body.length);
+      res.end(req.method === "HEAD" ? undefined : body);
+    })
+    .catch(() => {
+      compressedAssets.delete(key);
+      next();
+    });
 });
 
 // Smart Stylesheet Fallback:
@@ -1254,6 +1304,19 @@ app.post("/api/bookings", rateLimit("booking", 20, 10 * 60 * 1000), async (req, 
       const total = isAdmin
         ? Math.max(0, Math.round(Number(body.total) || subtotal - discount))
         : clientTotal;
+
+      // 9b. Online advance is required unless every item is "pay after service". Same rule as the
+      //     website's checkout: 18% (rounded to ₹5) above ₹1500, otherwise the full amount. Without
+      //     this, a direct API call could reserve a slot without paying.
+      if (!isAdmin && !allPayLater && total > 0) {
+        const requiredAdvance = total > 1500 ? Math.round((total * 0.18) / 5) * 5 : total;
+        if (!verifiedPayment) {
+          return reject(402, "Please complete the online advance payment to confirm this booking.");
+        }
+        if (verifiedPayment.amount + 5 < requiredAdvance) {
+          return reject(400, `The advance paid (₹${verifiedPayment.amount}) is less than the required ₹${requiredAdvance}.`);
+        }
+      }
 
       // 10. Payment status is decided by the server, never trusted from the browser
       let paymentStatus;

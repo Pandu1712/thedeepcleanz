@@ -73,6 +73,7 @@ import imgInterior from "@/assets/service-interior.jpg";
 import imgFurniture from "@/assets/service-furniture.jpg";
 import imgTank from "@/assets/service-tank.jpg";
 import { CoreServicesLinks } from "@/components/CoreServicesLinks";
+import { bookingMoney } from "@/utils/bookingMoney";
 
 const serviceImageMap: Record<string, string> = {
   house: imgHouse,
@@ -955,48 +956,14 @@ function MyBookingsPage() {
                 b.serviceType === "commercial_quote" ||
                 b.paymentMethod === "custom_quote";
 
-              const isFullyPaid =
-                typeof b.paymentStatus === "string" && 
-                (b.paymentStatus.includes("Paid In Full") || b.paymentStatus.toLowerCase().includes("full amount"));
-              const isPaid =
-                typeof b.paymentStatus === "string" &&
-                (b.paymentStatus.includes("Paid") || b.paymentStatus.includes("Success") || b.paymentStatus.includes("Refund"));
+              // real amounts stored by the server (same helper as the admin dashboard)
+              const money = bookingMoney(b);
+              const isCancelled = money.cancelled;
+              const isFullyPaid = money.fullyPaid;
+              const isPaid = money.paid > 0 || money.refunded > 0;
               const isCod = !isPaid && !isFullyPaid && !isCommercialQuote;
-              const isCancelled = b.jobStatus === "Cancelled";
-
-              let paidAmount = 0;
-              if (isCommercialQuote) {
-                paidAmount = 0;
-              } else if (isFullyPaid) {
-                paidAmount = b.total;
-              } else if (isPaid) {
-                const match = b.paymentStatus.match(/\(₹(\d+)\)/);
-                if (match && match[1]) {
-                  paidAmount = parseInt(match[1], 10);
-                } else {
-                  if (b.paymentStatus.includes("50%")) {
-                    paidAmount = Math.round(b.total * 0.50);
-                  } else {
-                    paidAmount = Math.round(b.total * 0.25);
-                  }
-                }
-              } else if (isCancelled) {
-                const note = b.statusNote || "";
-                const refundMatch = b.paymentStatus?.match(/Refund Initiated \(₹(\d+)\)/);
-                const penaltyMatch = note.match(/Penalty: (\d+)%/);
-                if (refundMatch && refundMatch[1]) {
-                  const refunded = parseInt(refundMatch[1], 10);
-                  if (penaltyMatch && penaltyMatch[1]) {
-                    const penaltyPct = parseInt(penaltyMatch[1], 10);
-                    if (penaltyPct < 100) {
-                      paidAmount = Math.round(refunded / (1 - penaltyPct / 100));
-                    }
-                  } else {
-                    paidAmount = refunded;
-                  }
-                }
-              }
-              const balanceAmount = isCommercialQuote ? 0 : b.total - paidAmount;
+              const paidAmount = isCommercialQuote ? 0 : money.paid;
+              const balanceAmount = isCommercialQuote ? 0 : money.due;
 
               return (
                 <div
@@ -1176,7 +1143,7 @@ function MyBookingsPage() {
                           <div className="flex items-center gap-2 mb-2">
                             <span className="text-sm">💸</span>
                             <span className="font-extrabold uppercase tracking-wide text-[10px] text-rose-900">Refund & Money Status</span>
-                            <span className="ml-auto bg-rose-100 text-rose-850 font-extrabold text-[9px] uppercase tracking-wider px-2.5 py-0.5 rounded-full">Initiated</span>
+                            <span className="ml-auto bg-rose-100 text-rose-850 font-extrabold text-[9px] uppercase tracking-wider px-2.5 py-0.5 rounded-full">{money.refunded > 0 ? "Refund initiated" : paidAmount > 0 ? "No refund" : "Nothing paid"}</span>
                           </div>
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-3 pt-3 border-t border-rose-200/30 text-rose-950 font-bold">
                             <div>
@@ -1185,18 +1152,11 @@ function MyBookingsPage() {
                             </div>
                             <div>
                               <div className="text-[10px] text-rose-600 uppercase font-extrabold tracking-wider">Refund Amount</div>
-                              <div className="text-sm mt-0.5 text-emerald-700">₹{(() => {
-                                const rMatch = b.paymentStatus?.match(/Refund Initiated \(₹(\d+)\)/);
-                                return rMatch && rMatch[1] ? rMatch[1] : "0";
-                              })()}</div>
+                              <div className="text-sm mt-0.5 text-emerald-700">₹{money.refunded}</div>
                             </div>
                             <div>
                               <div className="text-[10px] text-rose-600 uppercase font-extrabold tracking-wider">Deduction</div>
-                              <div className="text-sm mt-0.5 text-rose-650">₹{(() => {
-                                const rMatch = b.paymentStatus?.match(/Refund Initiated \(₹(\d+)\)/);
-                                const refundVal = rMatch && rMatch[1] ? parseInt(rMatch[1], 10) : 0;
-                                return Math.max(0, paidAmount - refundVal);
-                              })()}</div>
+                              <div className="text-sm mt-0.5 text-rose-650">₹{Math.max(0, paidAmount - money.refunded)}</div>
                             </div>
                             <div>
                               <div className="text-[10px] text-rose-600 uppercase font-extrabold tracking-wider">Timeline</div>
