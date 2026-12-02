@@ -2476,7 +2476,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   // so inputs keep focus). Plan state + handleAddSvcPlan already switch on the active tab.
   const renderPlanEditor = (plans: any[], priceHidden: boolean) => {
     const smallInputCls =
-      "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+      "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-2 focus:ring-[#cb9f5a]/20";
             // Editable chip list used for plan inclusions / exclusions
             const chipList = (
               items: string[],
@@ -2488,7 +2488,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
               tone: "in" | "out",
             ) =>
               items.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
+                <div className="mt-1 flex flex-wrap gap-1">
                   {items.map((item, idx) =>
                     editIdx === idx ? (
                       <span key={idx} className="inline-flex items-center gap-1 rounded-lg border border-[#cb9f5a] bg-white px-2 py-1">
@@ -2551,7 +2551,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                   return (
                                     <div
                                       key={idx}
-                                      className={`rounded-2xl border-2 p-4 transition-all ${editingThis ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white"}`}
+                                      className={`rounded-xl border-2 p-3 transition-all ${editingThis ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white"}`}
                                     >
                                       <div className="flex items-start justify-between gap-3">
                                         <div className="min-w-0">
@@ -2602,7 +2602,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                             )}
 
                             {planFormOpen ? (
-                              <div className="space-y-4 rounded-2xl border-2 border-dashed border-[#cb9f5a]/50 bg-[#faf8f5]/60 p-4 sm:p-5">
+                              <div className="space-y-3 rounded-xl border-2 border-dashed border-[#cb9f5a]/50 bg-[#faf8f5]/60 p-3.5">
                                 <p className="text-sm font-black text-[#002a22]">
                                   {editingPlanIdx !== null ? `Edit plan: ${plans[editingPlanIdx]?.name || ""}` : "Add a plan"}
                                 </p>
@@ -2731,7 +2731,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                               <button
                                 type="button"
                                 onClick={() => setShowPlanForm(true)}
-                                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 py-3.5 text-sm font-bold text-slate-500 transition-all hover:border-[#cb9f5a] hover:bg-[#faf8f5] hover:text-[#7a5a22]"
+                                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 py-2 text-sm font-bold text-slate-500 transition-all hover:border-[#cb9f5a] hover:bg-[#faf8f5] hover:text-[#7a5a22]"
                               >
                                 <Plus className="h-4 w-4" /> Add a plan
                               </button>
@@ -3862,22 +3862,20 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
             const currentSubs = !isNewCat && !isSubCat ? subsOf(activeCategoryId) : [];
             const directSvcCount = !isNewCat ? svcCountOf(activeCategoryId) : 0;
             const emojiChoices = EMOJI_OPTIONS.includes(catEmoji) ? EMOJI_OPTIONS : [catEmoji, ...EMOJI_OPTIONS];
-            const labelCls = "block text-[13px] font-bold text-slate-700";
+            const labelCls = "block text-xs font-bold text-slate-600";
             const inputCls =
-              "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+              "mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-2 focus:ring-[#cb9f5a]/20";
             // Plain helper (not a component) so inputs inside don't remount and lose focus.
             const section = (num: number, title: string, hint: string, body: React.ReactNode) => (
-              <section className="grid gap-4 lg:grid-cols-[230px_1fr] lg:gap-10">
-                <div className="flex items-start gap-3">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="grid h-5 w-5 shrink-0 translate-y-[3px] place-items-center rounded-full bg-[#002a22] text-[10px] font-black text-[#cb9f5a]">
                     {num}
                   </span>
-                  <div>
-                    <h4 className="text-sm font-black text-[#002a22]">{title}</h4>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{hint}</p>
-                  </div>
+                  <h4 className="text-[13px] font-black text-[#002a22]">{title}</h4>
+                  <span className="text-[11px] text-slate-400">{hint}</span>
                 </div>
-                <div className="min-w-0 space-y-4">{body}</div>
+                <div className="min-w-0 space-y-3">{body}</div>
               </section>
             );
             const addInclusion = () => {
@@ -4177,11 +4175,11 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                 })()}
 
                 {/* ───────── BELOW: edit form ───────── */}
-                <div id="cat-editor" className={`scroll-mt-4 overflow-hidden ${activeCategoryId ? "" : "hidden"} rounded-3xl border border-slate-200 bg-white font-sans shadow-sm`}>
+                <div id="cat-editor" className={`scroll-mt-4 overflow-hidden ${activeCategoryId ? "" : "hidden"} max-w-5xl rounded-2xl border border-slate-200 bg-white font-sans shadow-sm`}>
                   {activeCategoryId ? (
                     <>
                       {/* Header */}
-                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-6 py-5 md:px-8">
+                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-5 py-3.5 md:px-6">
                         <nav className="flex flex-wrap items-center gap-1 text-xs font-semibold text-slate-400">
                           <span>Catalog</span>
                           {isSubCat && (
@@ -4200,14 +4198,14 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           <span className="text-slate-600">{catTitle.trim() || (isNewCat ? "New" : "Untitled")}</span>
                         </nav>
 
-                        <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+                        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
                           <div className="flex min-w-0 items-center gap-4">
-                            <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-slate-200 bg-white text-3xl shadow-xs">
+                            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-xl shadow-xs">
                               {catEmoji || "✨"}
                             </div>
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="truncate font-display text-xl font-black text-[#002a22]">
+                                <h3 className="truncate font-display text-base font-black text-[#002a22]">
                                   {isNewCat
                                     ? isSubCat
                                       ? "New sub-category"
@@ -4258,7 +4256,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                         </div>
 
                         {!isNewCat && (
-                          <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
+                          <div className="mt-2.5 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
                             {!isSubCat && (
                               <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 ring-1 ring-slate-200">
                                 <FolderOpen className="h-3.5 w-3.5 text-[#cb9f5a]" /> {currentSubs.length} sub-categor{currentSubs.length === 1 ? "y" : "ies"}
@@ -4272,7 +4270,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                       </div>
 
                       {/* Form */}
-                      <div className="space-y-8 px-6 py-7 md:px-8">
+                      <div className="space-y-6 px-5 py-5 md:px-6">
                         {section(
                           1,
                           "Basic details",
@@ -4292,13 +4290,13 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
 
                             <div>
                               <label className={labelCls}>Icon</label>
-                              <div className="mt-2 flex flex-wrap gap-1.5">
+                              <div className="mt-1 flex flex-wrap gap-1">
                                 {emojiChoices.map((e) => (
                                   <button
                                     key={e}
                                     type="button"
                                     onClick={() => setCatEmoji(e)}
-                                    className={`grid h-10 w-10 cursor-pointer place-items-center rounded-xl text-xl transition-all ${
+                                    className={`grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-base transition-all ${
                                       catEmoji === e
                                         ? "bg-[#002a22] ring-2 ring-[#cb9f5a] ring-offset-1"
                                         : "border border-slate-200 bg-white hover:border-[#cb9f5a] hover:bg-[#faf8f5]"
@@ -4361,13 +4359,13 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                               {([
                                 {
                                   value: "fixed" as const,
-                                  icon: <IndianRupee className="h-5 w-5" />,
+                                  icon: <IndianRupee className="h-4 w-4" />,
                                   title: "Fixed prices",
                                   desc: "Customers see prices and book & pay online. Each service uses its own price.",
                                 },
                                 {
                                   value: "custom_quote" as const,
-                                  icon: <ClipboardList className="h-5 w-5" />,
+                                  icon: <ClipboardList className="h-4 w-4" />,
                                   title: "Custom quote",
                                   desc: "Prices are hidden. Customers request a free on-site visit & quote (₹0 advance).",
                                 },
@@ -4378,7 +4376,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                     key={opt.value}
                                     type="button"
                                     onClick={() => setCatPricingMode(opt.value)}
-                                    className={`relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 text-left transition-all ${
+                                    className={`relative flex cursor-pointer items-center gap-2.5 rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
                                       selected
                                         ? opt.value === "fixed"
                                           ? "border-emerald-500 bg-emerald-50/60"
@@ -4387,7 +4385,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                     }`}
                                   >
                                     <span
-                                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
                                         selected
                                           ? opt.value === "fixed"
                                             ? "bg-emerald-600 text-white"
@@ -4399,14 +4397,14 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                     </span>
                                     <span className="min-w-0 flex-1 pr-5">
                                       <span className="block text-sm font-black text-slate-800">{opt.title}</span>
-                                      <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{opt.desc}</span>
+                                      <span className="block text-[11px] leading-snug text-slate-500">{opt.desc}</span>
                                     </span>
                                     <span
-                                      className={`absolute right-3.5 top-3.5 grid h-5 w-5 place-items-center rounded-full border-2 ${
+                                      className={`absolute right-2.5 top-1/2 grid h-4 w-4 -translate-y-1/2 place-items-center rounded-full border-2 ${
                                         selected ? "border-transparent bg-[#002a22] text-white" : "border-slate-300 bg-white"
                                       }`}
                                     >
-                                      {selected && <Check className="h-3 w-3" />}
+                                      {selected && <Check className="h-2.5 w-2.5" />}
                                     </span>
                                   </button>
                                 );
@@ -4440,18 +4438,18 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           "Cover image",
                           "Photo shown on the category card. Optional.",
                           <>
-                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold text-slate-500">
+                            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold text-slate-500">
                               <button
                                 type="button"
                                 onClick={() => setImageInputMode("upload")}
-                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${imageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                                className={`cursor-pointer rounded-md px-3 py-1 transition-all ${imageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
                               >
                                 Upload from device
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setImageInputMode("url")}
-                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${imageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                                className={`cursor-pointer rounded-md px-3 py-1 transition-all ${imageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
                               >
                                 Paste image link
                               </button>
@@ -4467,7 +4465,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                     placeholder="https://…"
                                   />
                                 ) : (
-                                  <label className="group flex h-full min-h-[96px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
+                                  <label className="group flex h-full min-h-[64px] cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50/60 p-2.5 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
                                     <input
                                       type="file"
                                       accept="image/*"
@@ -4482,7 +4480,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                       </span>
                                     ) : (
                                       <>
-                                        <ImageIcon className="h-6 w-6 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
+                                        <ImageIcon className="h-5 w-5 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
                                         <span className="mt-1.5 text-xs font-bold text-slate-600">
                                           {catImage ? "Choose a different image" : "Click to choose an image"}
                                         </span>
@@ -4493,7 +4491,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                 )}
                               </div>
 
-                              <div className="group relative h-24 w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-36">
+                              <div className="group relative h-16 w-full shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 sm:w-24">
                                 {catImage ? (
                                   <>
                                     <img src={catImage} alt="Cover preview" className="h-full w-full object-cover" />
@@ -4538,7 +4536,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                               <button
                                 type="button"
                                 onClick={addInclusion}
-                                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-200"
+                                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 px-3 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-200"
                               >
                                 <Plus className="h-4 w-4" /> Add
                               </button>
@@ -4557,7 +4555,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                   return (
                                     <li
                                       key={idx}
-                                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-sm transition-all ${
+                                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm transition-all ${
                                         isEditing ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white hover:border-slate-300"
                                       }`}
                                     >
@@ -4615,7 +4613,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                       </div>
 
                       {/* Footer actions */}
-                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-6 py-4 backdrop-blur md:px-8">
+                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-5 py-2.5 backdrop-blur md:px-6">
                         {!isNewCat ? (
                           <button
                             type="button"
@@ -4631,14 +4629,14 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           <button
                             type="button"
                             onClick={cancelCategoryEdit}
-                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
+                            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
                           >
                             {isNewCat ? "Cancel" : "Close"}
                           </button>
                           <button
                             type="button"
                             onClick={handleSaveCategory}
-                            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-[#003d31] active:scale-95"
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#002a22] px-5 py-2 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-95"
                           >
                             {isNewCat ? <Plus className="h-4 w-4 text-[#cb9f5a]" /> : <Save className="h-4 w-4 text-[#cb9f5a]" />}
                             {isNewCat ? (isSubCat ? "Create sub-category" : "Create category") : "Save changes"}
@@ -4698,25 +4696,23 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
             const selMain = selCat?.parentId ? categories.find((c) => c.id === selCat.parentId) : selCat;
             const selSub = selCat?.parentId ? selCat : undefined;
             const catIsQuote = !!selCat && (selCat.paymentType === "custom_quote" || (selCat as any).payment_type === "custom_quote");
-            const labelCls = "block text-[13px] font-bold text-slate-700";
+            const labelCls = "block text-xs font-bold text-slate-600";
             const inputCls =
-              "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+              "mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-2 focus:ring-[#cb9f5a]/20";
             const smallInputCls =
-              "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+              "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-2 focus:ring-[#cb9f5a]/20";
             // Plain helpers (not components) so inputs inside them keep focus while typing.
             const section = (num: number, title: string, hint: string, body: React.ReactNode, extra?: React.ReactNode) => (
-              <section className="grid gap-4 lg:grid-cols-[230px_1fr] lg:gap-10">
-                <div className="flex items-start gap-3">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="grid h-5 w-5 shrink-0 translate-y-[3px] place-items-center rounded-full bg-[#002a22] text-[10px] font-black text-[#cb9f5a]">
                     {num}
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-sm font-black text-[#002a22]">{title}</h4>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{hint}</p>
-                    {extra}
-                  </div>
+                  <h4 className="text-[13px] font-black text-[#002a22]">{title}</h4>
+                  <span className="text-[11px] text-slate-400">{hint}</span>
+                  {extra}
                 </div>
-                <div className="min-w-0 space-y-4">{body}</div>
+                <div className="min-w-0 space-y-3">{body}</div>
               </section>
             );
             const divider = <div className="border-t border-slate-100" />;
@@ -4953,10 +4949,10 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                 })()}
 
                 {/* ───────── BELOW: edit form ───────── */}
-                <div id="svc-editor" className={`scroll-mt-4 overflow-hidden ${activeServiceId ? "" : "hidden"} rounded-3xl border border-slate-200 bg-white font-sans shadow-sm`}>
+                <div id="svc-editor" className={`scroll-mt-4 overflow-hidden ${activeServiceId ? "" : "hidden"} max-w-5xl rounded-2xl border border-slate-200 bg-white font-sans shadow-sm`}>
                   {activeServiceId ? (
                     <>
-                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-6 py-5 md:px-8">
+                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-5 py-3.5 md:px-6">
                         <nav className="flex flex-wrap items-center gap-1 text-xs font-semibold text-slate-400">
                           <span>Services</span>
                           {selMain && (
@@ -4978,8 +4974,8 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           <ChevronRight className="h-3 w-3" />
                           <span className="text-slate-600">{svcTitle.trim() || (isNewSvc ? "New" : "Untitled")}</span>
                         </nav>
-                        <div className="mt-3 flex flex-wrap items-center gap-4">
-                          <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                        <div className="mt-2 flex flex-wrap items-center gap-3">
+                          <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
                             {svcImage ? (
                               <img src={svcImage} alt="" className="h-full w-full object-cover" />
                             ) : (
@@ -4988,7 +4984,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="truncate font-display text-xl font-black text-[#002a22]">
+                              <h3 className="truncate font-display text-base font-black text-[#002a22]">
                                 {isNewSvc ? "New service" : svcTitle || "Untitled"}
                               </h3>
                               {svcPricingMode === "custom_quote" ? (
@@ -5015,12 +5011,13 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                         </div>
                       </div>
 
-                      <div className="space-y-8 px-6 py-7 md:px-8">
+                      <div className="space-y-6 px-5 py-5 md:px-6">
                         {section(
                           1,
                           "Basic details",
                           "Name, where it appears and a short description.",
                           <>
+                            <div className="grid gap-3 md:grid-cols-2">
                             <div>
                               <label className={labelCls}>
                                 Service name <span className="text-rose-500">*</span>
@@ -5057,6 +5054,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                 })}
                               </select>
                             </div>
+                            </div>
                             <div>
                               <label className={labelCls}>
                                 Description <span className="font-normal text-slate-400">(optional)</span>
@@ -5064,7 +5062,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                               <textarea
                                 value={svcDesc}
                                 onChange={(e) => setSvcDesc(e.target.value)}
-                                rows={3}
+                                rows={2}
                                 className={`${inputCls} font-normal leading-relaxed`}
                                 placeholder="What the service covers, tools used, guarantees…"
                               />
@@ -5081,8 +5079,8 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           <>
                             <div className="grid gap-3 sm:grid-cols-2">
                               {([
-                                { value: "fixed" as const, icon: <IndianRupee className="h-5 w-5" />, title: "Fixed price", desc: "Show a price. Customer books & pays online." },
-                                { value: "custom_quote" as const, icon: <ClipboardList className="h-5 w-5" />, title: "Custom quote", desc: "Hide price. Customer requests a free visit & quote." },
+                                { value: "fixed" as const, icon: <IndianRupee className="h-4 w-4" />, title: "Fixed price", desc: "Show a price. Customer books & pays online." },
+                                { value: "custom_quote" as const, icon: <ClipboardList className="h-4 w-4" />, title: "Custom quote", desc: "Hide price. Customer requests a free visit & quote." },
                               ]).map((opt) => {
                                 const selected = svcPricingMode === opt.value;
                                 return (
@@ -5097,7 +5095,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                         setSvcPaymentType("full");
                                       }
                                     }}
-                                    className={`relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 text-left transition-all ${
+                                    className={`relative flex cursor-pointer items-center gap-2.5 rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
                                       selected
                                         ? opt.value === "fixed"
                                           ? "border-emerald-500 bg-emerald-50/60"
@@ -5106,7 +5104,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                     }`}
                                   >
                                     <span
-                                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
                                         selected ? (opt.value === "fixed" ? "bg-emerald-600 text-white" : "bg-amber-500 text-white") : "bg-slate-100 text-slate-500"
                                       }`}
                                     >
@@ -5114,14 +5112,14 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                     </span>
                                     <span className="min-w-0 flex-1 pr-5">
                                       <span className="block text-sm font-black text-slate-800">{opt.title}</span>
-                                      <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{opt.desc}</span>
+                                      <span className="block text-[11px] leading-snug text-slate-500">{opt.desc}</span>
                                     </span>
                                     <span
-                                      className={`absolute right-3.5 top-3.5 grid h-5 w-5 place-items-center rounded-full border-2 ${
+                                      className={`absolute right-2.5 top-1/2 grid h-4 w-4 -translate-y-1/2 place-items-center rounded-full border-2 ${
                                         selected ? "border-transparent bg-[#002a22] text-white" : "border-slate-300 bg-white"
                                       }`}
                                     >
-                                      {selected && <Check className="h-3 w-3" />}
+                                      {selected && <Check className="h-2.5 w-2.5" />}
                                     </span>
                                   </button>
                                 );
@@ -5161,7 +5159,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                 </div>
                                 <div>
                                   <label className={labelCls}>Amount paid online at booking</label>
-                                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                  <div className="mt-1 grid max-w-md grid-cols-4 gap-1.5">
                                     {([
                                       { v: "full", t: "100%", d: "Full payment" },
                                       { v: "deposit_50", t: "50%", d: "Half now" },
@@ -5174,12 +5172,12 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                           key={o.v}
                                           type="button"
                                           onClick={() => setSvcPaymentType(o.v as any)}
-                                          className={`cursor-pointer rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
+                                          className={`cursor-pointer rounded-lg border-2 px-2.5 py-1.5 text-left transition-all ${
                                             sel ? "border-[#002a22] bg-[#002a22] text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
                                           }`}
                                         >
-                                          <span className="block text-base font-black">{o.t}</span>
-                                          <span className={`block text-[11px] font-medium ${sel ? "text-white/70" : "text-slate-500"}`}>{o.d}</span>
+                                          <span className="block text-sm font-black">{o.t}</span>
+                                          <span className={`block text-[10px] font-medium ${sel ? "text-white/70" : "text-slate-500"}`}>{o.d}</span>
                                         </button>
                                       );
                                     })}
@@ -5205,18 +5203,18 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           "Cover image",
                           "Photo shown on the service card. Optional.",
                           <>
-                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold text-slate-500">
+                            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold text-slate-500">
                               <button
                                 type="button"
                                 onClick={() => setSvcImageInputMode("upload")}
-                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${svcImageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                                className={`cursor-pointer rounded-md px-3 py-1 transition-all ${svcImageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
                               >
                                 Upload from device
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setSvcImageInputMode("url")}
-                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${svcImageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                                className={`cursor-pointer rounded-md px-3 py-1 transition-all ${svcImageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
                               >
                                 Paste image link
                               </button>
@@ -5226,7 +5224,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                 {svcImageInputMode === "url" ? (
                                   <input value={svcImage} onChange={(e) => setSvcImage(e.target.value)} className={`${inputCls} mt-0`} placeholder="https://…" />
                                 ) : (
-                                  <label className="group flex h-full min-h-[96px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
+                                  <label className="group flex h-full min-h-[64px] cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50/60 p-2.5 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
                                     <input type="file" accept="image/*" onChange={handleUploadSvcImageFile} disabled={isUploadingSvcImage} className="hidden" />
                                     {isUploadingSvcImage ? (
                                       <span className="flex items-center gap-2 text-xs font-semibold text-slate-500">
@@ -5235,7 +5233,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                       </span>
                                     ) : (
                                       <>
-                                        <ImageIcon className="h-6 w-6 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
+                                        <ImageIcon className="h-5 w-5 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
                                         <span className="mt-1.5 text-xs font-bold text-slate-600">{svcImage ? "Choose a different image" : "Click to choose an image"}</span>
                                         <span className="text-[11px] text-slate-400">JPG / PNG · max 5 MB</span>
                                       </>
@@ -5243,7 +5241,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                   </label>
                                 )}
                               </div>
-                              <div className="relative h-24 w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-36">
+                              <div className="relative h-16 w-full shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 sm:w-24">
                                 {svcImage ? (
                                   <>
                                     <img src={svcImage} alt="Cover preview" className="h-full w-full object-cover" />
@@ -5288,7 +5286,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                               <button
                                 type="button"
                                 onClick={addIncPoint}
-                                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-200"
+                                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 px-3 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-200"
                               >
                                 <Plus className="h-4 w-4" /> Add
                               </button>
@@ -5304,7 +5302,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                   return (
                                     <li
                                       key={idx}
-                                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-sm ${editing ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white"}`}
+                                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm ${editing ? "border-[#cb9f5a] bg-[#faf8f5]" : "border-slate-200 bg-white"}`}
                                     >
                                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
                                       {editing ? (
@@ -5506,7 +5504,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                         )}
                       </div>
 
-                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-6 py-4 backdrop-blur md:px-8">
+                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-5 py-2.5 backdrop-blur md:px-6">
                         {!isNewSvc ? (
                           <button
                             type="button"
@@ -5529,14 +5527,14 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                               setActiveServiceId("");
                               activeServiceIdRef.current = "";
                             }}
-                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
+                            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
                           >
                             {isNewSvc ? "Cancel" : "Close"}
                           </button>
                           <button
                             type="button"
                             onClick={handleSaveService}
-                            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-[#003d31] active:scale-95"
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#002a22] px-5 py-2 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-95"
                           >
                             {isNewSvc ? <Plus className="h-4 w-4 text-[#cb9f5a]" /> : <Save className="h-4 w-4 text-[#cb9f5a]" />}
                             {isNewSvc ? "Create service" : "Save changes"}
@@ -5571,21 +5569,19 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
             const isNewItem = activeCustomizedId.startsWith("new-");
             const q = customizedSearch.trim().toLowerCase();
             const visibleItems = customizedServices.filter((s) => !q || String(s.title || "").toLowerCase().includes(q));
-            const labelCls = "block text-[13px] font-bold text-slate-700";
+            const labelCls = "block text-xs font-bold text-slate-600";
             const inputCls =
-              "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-4 focus:ring-[#cb9f5a]/15";
+              "mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 outline-none transition-all placeholder:font-normal placeholder:text-slate-400 focus:border-[#cb9f5a] focus:ring-2 focus:ring-[#cb9f5a]/20";
             const section = (num: number, title: string, hint: string, body: React.ReactNode) => (
-              <section className="grid gap-4 lg:grid-cols-[230px_1fr] lg:gap-10">
-                <div className="flex items-start gap-3">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#002a22] text-xs font-black text-[#cb9f5a]">
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="grid h-5 w-5 shrink-0 translate-y-[3px] place-items-center rounded-full bg-[#002a22] text-[10px] font-black text-[#cb9f5a]">
                     {num}
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-sm font-black text-[#002a22]">{title}</h4>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{hint}</p>
-                  </div>
+                  <h4 className="text-[13px] font-black text-[#002a22]">{title}</h4>
+                  <span className="text-[11px] text-slate-400">{hint}</span>
                 </div>
-                <div className="min-w-0 space-y-4">{body}</div>
+                <div className="min-w-0 space-y-3">{body}</div>
               </section>
             );
             const divider = <div className="border-t border-slate-100" />;
@@ -5717,17 +5713,17 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                 </div>
 
                 {/* ───────── BELOW: edit form ───────── */}
-                <div id="cz-editor" className={`scroll-mt-4 overflow-hidden ${activeCustomizedId ? "" : "hidden"} rounded-3xl border border-slate-200 bg-white font-sans shadow-sm`}>
+                <div id="cz-editor" className={`scroll-mt-4 overflow-hidden ${activeCustomizedId ? "" : "hidden"} max-w-5xl rounded-2xl border border-slate-200 bg-white font-sans shadow-sm`}>
                   {activeCustomizedId ? (
                     <>
-                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-6 py-5 md:px-8">
+                      <div className="border-b border-slate-100 bg-gradient-to-br from-[#faf8f5] to-white px-5 py-3.5 md:px-6">
                         <nav className="flex flex-wrap items-center gap-1 text-xs font-semibold text-slate-400">
                           <span>Customized clean</span>
                           <ChevronRight className="h-3 w-3" />
                           <span className="text-slate-600">{customizedTitle.trim() || (isNewItem ? "New" : "Untitled")}</span>
                         </nav>
-                        <div className="mt-3 flex flex-wrap items-center gap-4">
-                          <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                        <div className="mt-2 flex flex-wrap items-center gap-3">
+                          <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
                             {customizedImage ? (
                               <img src={customizedImage} alt="" className="h-full w-full object-cover" />
                             ) : (
@@ -5736,7 +5732,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="truncate font-display text-xl font-black text-[#002a22]">
+                              <h3 className="truncate font-display text-base font-black text-[#002a22]">
                                 {isNewItem ? "New customized item" : customizedTitle || "Untitled"}
                               </h3>
                               <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
@@ -5755,7 +5751,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                         </div>
                       </div>
 
-                      <div className="space-y-8 px-6 py-7 md:px-8">
+                      <div className="space-y-6 px-5 py-5 md:px-6">
                         {section(
                           1,
                           "Basic details",
@@ -5796,7 +5792,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           2,
                           "Payment",
                           "How much the customer pays online when booking.",
-                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          <div className="grid max-w-md grid-cols-4 gap-1.5">
                             {([
                               { v: "full", t: "100%", d: "Full payment" },
                               { v: "deposit_50", t: "50%", d: "Half now" },
@@ -5809,12 +5805,12 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                   key={o.v}
                                   type="button"
                                   onClick={() => setCustomizedPaymentType(o.v)}
-                                  className={`cursor-pointer rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
+                                  className={`cursor-pointer rounded-lg border-2 px-2.5 py-1.5 text-left transition-all ${
                                     sel ? "border-[#002a22] bg-[#002a22] text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
                                   }`}
                                 >
-                                  <span className="block text-base font-black">{o.t}</span>
-                                  <span className={`block text-[11px] font-medium ${sel ? "text-white/70" : "text-slate-500"}`}>{o.d}</span>
+                                  <span className="block text-sm font-black">{o.t}</span>
+                                  <span className={`block text-[10px] font-medium ${sel ? "text-white/70" : "text-slate-500"}`}>{o.d}</span>
                                 </button>
                               );
                             })}
@@ -5828,18 +5824,18 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                           "Image",
                           "Photo shown on the item card. Optional.",
                           <>
-                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold text-slate-500">
+                            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold text-slate-500">
                               <button
                                 type="button"
                                 onClick={() => setCustomizedImageInputMode("upload")}
-                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${customizedImageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                                className={`cursor-pointer rounded-md px-3 py-1 transition-all ${customizedImageInputMode === "upload" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
                               >
                                 Upload from device
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setCustomizedImageInputMode("url")}
-                                className={`cursor-pointer rounded-lg px-3.5 py-1.5 transition-all ${customizedImageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
+                                className={`cursor-pointer rounded-md px-3 py-1 transition-all ${customizedImageInputMode === "url" ? "bg-white text-[#002a22] shadow-sm" : "hover:text-slate-800"}`}
                               >
                                 Paste image link
                               </button>
@@ -5854,7 +5850,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                     placeholder="https://…"
                                   />
                                 ) : (
-                                  <label className="group flex h-full min-h-[96px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
+                                  <label className="group flex h-full min-h-[64px] cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50/60 p-2.5 transition-colors hover:border-[#cb9f5a]/60 hover:bg-[#faf8f5]">
                                     <input type="file" accept="image/*" onChange={uploadCustomizedImage} disabled={isUploadingCustomizedImage} className="hidden" />
                                     {isUploadingCustomizedImage ? (
                                       <span className="flex items-center gap-2 text-xs font-semibold text-slate-500">
@@ -5863,7 +5859,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                       </span>
                                     ) : (
                                       <>
-                                        <ImageIcon className="h-6 w-6 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
+                                        <ImageIcon className="h-5 w-5 text-slate-400 transition-colors group-hover:text-[#cb9f5a]" />
                                         <span className="mt-1.5 text-xs font-bold text-slate-600">
                                           {customizedImage ? "Choose a different image" : "Click to choose an image"}
                                         </span>
@@ -5873,7 +5869,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                   </label>
                                 )}
                               </div>
-                              <div className="relative h-24 w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-36">
+                              <div className="relative h-16 w-full shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 sm:w-24">
                                 {customizedImage ? (
                                   <>
                                     <img src={customizedImage} alt="Image preview" className="h-full w-full object-cover" />
@@ -5905,7 +5901,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                         )}
                       </div>
 
-                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-6 py-4 backdrop-blur md:px-8">
+                      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-5 py-2.5 backdrop-blur md:px-6">
                         {!isNewItem ? (
                           <button
                             type="button"
@@ -5928,14 +5924,14 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                               setActiveCustomizedId("");
                               activeCustomizedIdRef.current = "";
                             }}
-                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
+                            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-600 transition-all hover:bg-slate-50"
                           >
                             {isNewItem ? "Cancel" : "Close"}
                           </button>
                           <button
                             type="button"
                             onClick={handleSaveCustomized}
-                            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#002a22] px-6 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-[#003d31] active:scale-95"
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#002a22] px-5 py-2 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#003d31] active:scale-95"
                           >
                             {isNewItem ? <Plus className="h-4 w-4 text-[#cb9f5a]" /> : <Save className="h-4 w-4 text-[#cb9f5a]" />}
                             {isNewItem ? "Create item" : "Save changes"}
