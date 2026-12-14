@@ -51,6 +51,8 @@ import { CustomerEmailAuth } from "@/components/auth/CustomerEmailAuth";
 import { fastReverseGeocode } from "@/utils/geocoding";
 import { GUNTUR_LOCATIONS } from "@/data/homeLocationData";
 import type { CartItem } from "@/data/homeServicesData";
+import { onlineAdvance } from "@/utils/advance";
+import { useLivePaymentTypes } from "@/hooks/useLivePaymentTypes";
 import { Field, ModalShell } from "./HomeUiComponents";
 import MapPickerModal from "./MapPickerModal";
 
@@ -1126,6 +1128,9 @@ export const BookingModal = memo(function BookingModal({
   // Calculations matching video payment breakdown:
   // Item Total + Taxes & Fees (5%) - Discount - Wallet = Total Amount
   // Advance Payment (~15-20%) | Remaining Amount (Pay after service)
+  // Each cart item's current payment setting from the database (admin changes apply instantly)
+  const liveCart = useLivePaymentTypes(cart);
+
   const itemTotal = useMemo(() => {
     return cart.reduce((sum, i) => sum + i.price * i.qty, 0) || total;
   }, [cart, total]);
@@ -1153,12 +1158,10 @@ export const BookingModal = memo(function BookingModal({
   // Pay-after-service only when EVERY item is pay-later (one such item must not waive the advance)
   const isFreeAdvance =
     isCustomQuote ||
-    (cart.length > 0 && cart.every((i) => i.paymentType === "free_advance" || i.paymentType === "custom_quote" || !i.price));
-  const upfrontPayAmount = isFreeAdvance 
-    ? 0 
-    : grandTotal > 1500 
-      ? Math.round((grandTotal * 0.18) / 5) * 5 // Clean rounded 18% advance
-      : grandTotal;
+    (liveCart.length > 0 && liveCart.every((i) => i.paymentType === "free_advance" || i.paymentType === "custom_quote" || !i.price));
+  // Online advance = each item's "Amount paid online" setting from the Admin dashboard
+  // (100% / 50% / 25% / ₹0), using the CURRENT setting from the database
+  const upfrontPayAmount = isFreeAdvance ? 0 : onlineAdvance(liveCart, itemTotal, grandTotal);
   const payLaterAmount = Math.max(0, grandTotal - upfrontPayAmount);
 
   if (!open) return null;

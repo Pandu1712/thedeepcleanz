@@ -81,6 +81,13 @@ export const Route = createFileRoute("/customized")({
   component: CustomizedComponent,
 });
 
+// "Starts at" = the cheapest plan the admin set (falls back to the item's own price), so the card
+// always matches the plans even when plan prices are edited later.
+function startingPrice(s: { price?: number; plans?: { price?: number }[] }): number {
+  const planPrices = (s.plans || []).map((p) => Number(p?.price) || 0).filter((p) => p > 0);
+  return planPrices.length ? Math.min(...planPrices) : Number(s.price) || 0;
+}
+
 function CustomizedComponent() {
   const navigate = useNavigate();
   const searchParams = Route.useSearch();
@@ -363,6 +370,11 @@ function CustomizedComponent() {
                       }
                       alt={s.title}
                       loading="lazy"
+                      onError={(e) => {
+                        // the admin's image link is broken → show our own picture instead
+                        const img = e.currentTarget as HTMLImageElement;
+                        if (!img.src.endsWith("/images/service-interior.jpg")) img.src = "/images/service-interior.jpg";
+                      }}
                       className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                     />
 
@@ -395,7 +407,7 @@ function CustomizedComponent() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Starts At
                       </span>
-                      <span className="text-lg sm:text-xl font-black text-[#002a22]">₹{s.price}</span>
+                      <span className="text-lg sm:text-xl font-black text-[#002a22]">₹{startingPrice(s).toLocaleString("en-IN")}</span>
                     </div>
                   </div>
                 </div>

@@ -41,6 +41,8 @@ import { fetchMyProfile, todayLocalStr,
   type BlockedDate,
 } from "@/api/admin-api";
 import { CartItem } from "@/data/servicesData";
+import { onlineAdvance } from "@/utils/advance";
+import { useLivePaymentTypes } from "@/hooks/useLivePaymentTypes";
 
 export const Route = createFileRoute("/checkout")({
   head: () => ({
@@ -320,6 +322,9 @@ function CheckoutPage() {
     }
   }, [otpTimer]);
 
+  // Each cart item's current payment setting from the database (admin changes apply instantly)
+  const liveCart = useLivePaymentTypes(cart);
+
   // Pricing calculations
   const itemTotal = useMemo(() => {
     return cart.reduce((sum, item) => sum + (item.price || 0) * (item.qty || 1), 0);
@@ -351,14 +356,12 @@ function CheckoutPage() {
   // make an otherwise prepaid cart free of advance.
   const isFreeAdvance =
     isCustomQuote ||
-    (cart.length > 0 &&
-      cart.every((i) => i.paymentType === "free_advance" || i.paymentType === "custom_quote" || !i.price));
+    (liveCart.length > 0 &&
+      liveCart.every((i) => i.paymentType === "free_advance" || i.paymentType === "custom_quote" || !i.price));
 
-  const upfrontPayAmount = isFreeAdvance
-    ? 0
-    : grandTotal > 1500
-      ? Math.round((grandTotal * 0.18) / 5) * 5
-      : grandTotal;
+  // Online advance = each item's "Amount paid online" setting from the Admin dashboard
+  // (100% / 50% / 25% / ₹0), using the CURRENT setting from the database
+  const upfrontPayAmount = isFreeAdvance ? 0 : onlineAdvance(liveCart, itemTotal, grandTotal);
   const payLaterAmount = Math.max(0, grandTotal - upfrontPayAmount);
 
   // GPS Auto-detect Location

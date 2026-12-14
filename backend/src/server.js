@@ -1084,10 +1084,24 @@ function resolveItemFloor(item, catalogEntries) {
   return { known: true, floor, paymentType };
 }
 
+// Share of an item paid online at booking, as set per service / customized item in the Admin
+// dashboard ("Amount paid online": 100% / 50% / 25% / ₹0). Custom-quote items need no advance.
+function advanceFraction(paymentType) {
+  switch (paymentType) {
+    case "deposit_25": return 0.25;
+    case "deposit_50": return 0.5;
+    case "free_advance":
+    case "custom_quote":
+    case "quote": return 0;
+    default: return 1; // "full"
+  }
+}
+
 async function priceCart(items) {
   const [services, customized] = await Promise.all([db.getServices(), db.getCustomizedServices()]);
   const catalogEntries = [...(services || []), ...(customized || [])];
   let subtotal = 0;
+  let advanceBase = 0; // online advance before discounts, from each item's admin setting
   let allPayLater = true;
   const lines = [];
   for (const it of items) {
@@ -1108,6 +1122,7 @@ async function priceCart(items) {
     }
     const unitPrice = Number.isFinite(clientPrice) ? Math.max(clientPrice, floor) : floor;
     subtotal += unitPrice * qty;
+    advanceBase += unitPrice * qty * advanceFraction(paymentType);
     if (!(paymentType === "custom_quote" || paymentType === "free_advance" || unitPrice === 0)) {
       allPayLater = false;
     }
@@ -1120,7 +1135,7 @@ async function priceCart(items) {
       plan: it?.plan ? String(it.plan).slice(0, 100) : undefined,
     });
   }
-  return { subtotal: Math.round(subtotal), allPayLater, lines };
+  return { subtotal: Math.round(subtotal), allPayLater, lines, advanceBase };
 }
 
 function paymentStatusFor(total, paid) {
@@ -1235,6 +1250,7 @@ app.post("/api/bookings", rateLimit("booking", 20, 10 * 60 * 1000), async (req, 
       let lines;
       let subtotal;
       let allPayLater;
+      let advanceBase = 0;
       if (isAdmin) {
         // Admin offline bookings: admin sets the price manually
         lines = rawItems.map((it) => ({
@@ -1248,7 +1264,7 @@ app.post("/api/bookings", rateLimit("booking", 20, 10 * 60 * 1000), async (req, 
         allPayLater = subtotal === 0;
       } else {
         try {
-          ({ lines, subtotal, allPayLater } = await priceCart(rawItems));
+          ({ lines, subtotal, allPayLater, advanceBase } = await priceCart(rawItems));
         } catch (e) {
           return reject(e.status || 400, e.message);
         }
@@ -1305,11 +1321,14 @@ app.post("/api/bookings", rateLimit("booking", 20, 10 * 60 * 1000), async (req, 
         ? Math.max(0, Math.round(Number(body.total) || subtotal - discount))
         : clientTotal;
 
-      // 9b. Online advance is required unless every item is "pay after service". Same rule as the
-      //     website's checkout: 18% (rounded to ₹5) above ₹1500, otherwise the full amount. Without
-      //     this, a direct API call could reserve a slot without paying.
-      if (!isAdmin && !allPayLater && total > 0) {
-        const requiredAdvance = total > 1500 ? Math.round((total * 0.18) / 5) * 5 : total;
+      // 9b. Online advance = each item's admin "Amount paid online" share (100/50/25/0%), reduced in
+      //     proportion to any coupon / wallet discount. Same calculation as the website checkout.
+      //     Without this, a direct API call could reserve a slot without paying.
+      const requiredAdvance =
+        isAdmin || allPayLater || total <= 0 || subtotal <= 0
+          ? 0
+          : Math.round(advanceBase * Math.min(1, total / subtotal));
+      if (requiredAdvance > 0) {
         if (!verifiedPayment) {
           return reject(402, "Please complete the online advance payment to confirm this booking.");
         }
