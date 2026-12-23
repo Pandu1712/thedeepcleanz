@@ -84,8 +84,11 @@ export const Route = createFileRoute("/customized")({
 // "Starts at" = the cheapest plan the admin set (falls back to the item's own price), so the card
 // always matches the plans even when plan prices are edited later.
 function startingPrice(s: { price?: number; plans?: { price?: number }[] }): number {
+  // Exactly the "Starting price" the admin typed; the cheapest plan only when none is set
+  const own = Number(s.price) || 0;
+  if (own > 0) return own;
   const planPrices = (s.plans || []).map((p) => Number(p?.price) || 0).filter((p) => p > 0);
-  return planPrices.length ? Math.min(...planPrices) : Number(s.price) || 0;
+  return planPrices.length ? Math.min(...planPrices) : 0;
 }
 
 function CustomizedComponent() {

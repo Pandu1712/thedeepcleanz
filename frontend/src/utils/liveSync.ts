@@ -91,9 +91,13 @@ export function startLiveSync() {
       socket.onclose = () => {
         socket = null;
         clearTimeout(reconnectTimer);
-        if (!opened) wsFailures++;
-        // Hosting proxies sometimes block WebSockets: after 3 failed attempts use SSE instead
-        if (wsFailures >= 3) {
+        if (!opened) {
+          wsFailures++;
+          // Hostinger's CDN blocks WebSockets: switch to SSE right away (no waiting) and
+          // remember it for this visit so the next page goes straight to SSE.
+          try {
+            sessionStorage.setItem(WS_BLOCKED_KEY, "1");
+          } catch {}
           connectSse();
           return;
         }
@@ -140,5 +144,59 @@ export function startLiveSync() {
     }
   });
 
-  connectWs();
+  let wsBlocked = false;
+  try {
+    wsBlocked = sessionStorage.getItem(WS_BLOCKED_KEY) === "1";
+  } catch {}
+  if (wsBlocked) connectSse();
+  else connectWs();
+
+  startVersionPolling();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Database change-stamp check. WebSocket/SSE messages only reach visitors connected to the same
+// server copy, and hosting CDNs can block or buffer them. Every admin save also writes a change
+// stamp to the database; open pages ask GET /api/live/version every 2 seconds (tiny request,
+// only while the tab is visible) and re-fetch the changed data — so updates appear within ~2s
+// for everyone, without a page refresh.
+// ---------------------------------------------------------------------------------------------
+const WS_BLOCKED_KEY = "live_ws_blocked";
+const VERSION_POLL_MS = 2000;
+let versionTimer: any = null;
+let lastVersions: { catalog: string; bookings: string } | null = null;
+let versionInFlight = false;
+
+async function checkVersions() {
+  if (versionInFlight || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
+  versionInFlight = true;
+  try {
+    const res = await fetch(`${ADMIN_API_URL}/api/live/version?_t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const v = (await res.json()) as { catalog?: string; bookings?: string };
+    const next = { catalog: String(v.catalog ?? "0"), bookings: String(v.bookings ?? "0") };
+    const prev = lastVersions;
+    lastVersions = next;
+    if (!prev) return; // first check only records the current state
+    if (prev.catalog !== next.catalog) {
+      notifyLiveListeners({ type: "CATALOG_UPDATED", data: { action: "version" }, timestamp: Date.now() });
+    }
+    if (prev.bookings !== next.bookings) {
+      notifyLiveListeners({ type: "BOOKINGS_UPDATED", data: { action: "version" }, timestamp: Date.now() });
+    }
+  } catch {
+    // offline / server restarting: try again on the next tick
+  } finally {
+    versionInFlight = false;
+  }
+}
+
+function startVersionPolling() {
+  if (versionTimer) return;
+  checkVersions();
+  versionTimer = setInterval(checkVersions, VERSION_POLL_MS);
+  // when the customer comes back to the tab, check at once
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkVersions();
+  });
 }

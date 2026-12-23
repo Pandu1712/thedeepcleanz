@@ -618,7 +618,7 @@ export const BookingModal = memo(function BookingModal({
                 coupon: form.coupon || null,
                 discount,
                 total: grandTotal,
-                items: cart.map((i) => ({
+                items: liveCart.map((i) => ({
                   id: i.id,
                   title: i.title,
                   price: i.price,
@@ -679,7 +679,7 @@ export const BookingModal = memo(function BookingModal({
           coupon: form.coupon || null,
           discount,
           total: grandTotal,
-          items: cart.map((i) => ({
+          items: liveCart.map((i) => ({
             id: i.id,
             title: i.title,
             price: i.price,
@@ -1132,16 +1132,16 @@ export const BookingModal = memo(function BookingModal({
   const liveCart = useLivePaymentTypes(cart);
 
   const itemTotal = useMemo(() => {
-    return cart.reduce((sum, i) => sum + i.price * i.qty, 0) || total;
-  }, [cart, total]);
+    return liveCart.reduce((sum, i) => sum + i.price * i.qty, 0) || total;
+  }, [liveCart, total]);
 
   const isCustomQuote = useMemo(() => {
     return (
       itemTotal === 0 ||
-      (cart.length > 0 && cart.every((i) => i.price === 0)) ||
-      cart.some((i) => i.paymentType === "custom_quote" || i.paymentType === "quote")
+      (liveCart.length > 0 && liveCart.every((i) => i.price === 0)) ||
+      liveCart.some((i) => i.paymentType === "custom_quote" || i.paymentType === "quote")
     );
-  }, [itemTotal, cart]);
+  }, [itemTotal, liveCart]);
 
   const taxesAndFees = useMemo(() => {
     return isCustomQuote ? 0 : Math.round(itemTotal * 0.05); // 5% Safety & Platform charges
@@ -2383,7 +2383,7 @@ export const BookingModal = memo(function BookingModal({
                 </div>
 
                 <div className="space-y-2.5">
-                  {Array.isArray(cart) && cart.map((i) => {
+                  {Array.isArray(cart) && liveCart.map((i) => {
                     if (!i) return null;
                     const itemPrice = typeof i.price === "number" ? i.price : 0;
                     const itemQty = typeof i.qty === "number" ? i.qty : 1;

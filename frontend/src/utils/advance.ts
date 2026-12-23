@@ -18,25 +18,54 @@ export function advanceFraction(paymentType?: string): number {
   }
 }
 
-type Entry = { id: string; paymentType?: string };
+export type LiveEntry = {
+  id: string;
+  paymentType?: string;
+  price?: number;
+  plans?: { name?: string; price?: number }[];
+};
+
+const slug = (s: string) => String(s || "").toLowerCase().trim().replace(/\s+/g, "-");
 
 /**
- * Cart items keep the payment setting they had when added. Replace it with the CURRENT one from
- * the database (services + customized items), matching ids like the server does: exact id or
- * "<serviceId>-<plan>", longest match wins. Unknown items keep what they have.
+ * Cart items keep the price and payment setting they had when they were added. Replace them with
+ * the CURRENT values from the database (services + customized items), matching ids like the
+ * server does: exact id or "<itemId>-<plan-name>", longest match wins. The price is only changed
+ * when the exact plan (or the item itself) is found; anything unknown is left as it is.
  */
-export function withLivePaymentTypes<T extends { id: string; paymentType?: string }>(cart: T[], entries: Entry[]): T[] {
+export function withLiveCatalog<T extends { id: string; price: number; paymentType?: string }>(
+  cart: T[],
+  entries: LiveEntry[],
+): T[] {
   if (!entries.length) return cart;
   return cart.map((item) => {
     const id = String(item.id || "");
-    let best: Entry | null = null;
+    let best: LiveEntry | null = null;
     for (const e of entries) {
       if (!e?.id) continue;
       if ((id === e.id || id.startsWith(`${e.id}-`)) && (!best || e.id.length > best.id.length)) best = e;
     }
-    return best ? { ...item, paymentType: best.paymentType || "full" } : item;
+    if (!best) return item;
+    const next = { ...item, paymentType: best.paymentType || "full" };
+    // custom-quote items are never charged from a stored price
+    if (next.paymentType === "custom_quote" || next.paymentType === "quote") return next;
+    const suffix = id === best.id ? "" : id.slice(best.id.length + 1);
+    if (!suffix) {
+      const p = Number(best.price);
+      if (p > 0) next.price = p;
+    } else {
+      const plan = (best.plans || []).find(
+        (pl) => pl?.name === suffix || slug(pl?.name || "") === slug(suffix) || String(pl?.name || "").toLowerCase() === suffix.toLowerCase(),
+      );
+      const p = Number(plan?.price);
+      if (plan && p > 0) next.price = p;
+    }
+    return next;
   });
 }
+
+/** @deprecated kept for older imports — same as withLiveCatalog */
+export const withLivePaymentTypes = withLiveCatalog;
 
 export function onlineAdvance(
   cart: { price: number; qty: number; paymentType?: string }[],

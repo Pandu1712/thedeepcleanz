@@ -1201,7 +1201,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
       timer = setTimeout(() => {
         timer = null;
         refreshDataRef.current?.();
-      }, 1200);
+      }, 600);
     };
 
     window.addEventListener("catalog-updated", scheduleRefresh);
@@ -5821,7 +5821,7 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                 {isNewItem ? "New customized item" : customizedTitle || "Untitled"}
                               </h3>
                               <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-                                From ₹{(() => { const pp = customizedPlans.map((p: any) => Number(p?.price) || 0).filter((p: number) => p > 0); return (pp.length ? Math.min(...pp) : Number(customizedPrice) || 0).toLocaleString("en-IN"); })()}
+                                From ₹{Number(customizedPrice || 0).toLocaleString("en-IN")}
                               </span>
                               {customizedPlans.length > 0 && (
                                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
@@ -5866,7 +5866,27 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
                                   placeholder="389"
                                 />
                               </div>
-                              <p className="mt-1.5 text-[11px] text-slate-400">Used when there are no plans. With plans, customers see the cheapest plan price automatically.</p>
+                              {(() => {
+                                // Customers see exactly this price as "Starts at". Warn when it does not
+                                // match the cheapest plan (customers can only book plan prices).
+                                const pp = customizedPlans.map((p: any) => Number(p?.price) || 0).filter((p: number) => p > 0);
+                                const cheapest = pp.length ? Math.min(...pp) : 0;
+                                if (!cheapest || Number(customizedPrice) === cheapest) {
+                                  return <p className="mt-1.5 text-[11px] text-slate-400">Customers see this as “Starts at ₹…” on the item card.</p>;
+                                }
+                                return (
+                                  <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-snug text-amber-900">
+                                    Cheapest plan is <b>₹{cheapest.toLocaleString("en-IN")}</b>, but the card will say “Starts at ₹{Number(customizedPrice || 0).toLocaleString("en-IN")}”.{" "}
+                                    <button
+                                      type="button"
+                                      onClick={() => setCustomizedPrice(cheapest)}
+                                      className="cursor-pointer font-bold text-[#7a5a22] underline"
+                                    >
+                                      Use ₹{cheapest.toLocaleString("en-IN")}
+                                    </button>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>,
                         )}

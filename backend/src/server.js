@@ -302,7 +302,33 @@ function broadcastLive(type, payload = {}) {
       sseClients.delete(res);
     }
   });
+
+  // 3. Change stamp in the DATABASE. Hostinger's CDN blocks WebSockets and may run several copies
+  //    of this server; a WebSocket/SSE message only reaches visitors connected to THIS copy. Every
+  //    open page checks GET /api/live/version every ~2s, so all visitors refresh within seconds.
+  // (technician GPS pings arrive every few seconds: live channel only, no reload for everyone)
+  if (safe.action === "technician_location") return;
+  const channel = type === "BOOKINGS_UPDATED" ? "bookings" : "catalog";
+  liveVersionCache = null;
+  db.query(
+    "INSERT INTO settings (key_name, key_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE key_value = VALUES(key_value)",
+    [`live_version_${channel}`, String(Date.now())],
+  ).catch((err) => console.warn("live version stamp failed:", err.message));
 }
+
+// Keep SSE connections open through proxies/CDNs that close idle streams
+setInterval(() => {
+  sseClients.forEach((res) => {
+    try {
+      res.write(": keep-alive\n\n");
+    } catch {
+      sseClients.delete(res);
+    }
+  });
+}, 20000);
+
+// Latest change stamps (read from the database, cached for 1 second per server copy)
+let liveVersionCache = null; // { at, body }
 
 const ALLOWED_ORIGINS = [
   "https://thedeepcleanerz.in",
@@ -776,6 +802,25 @@ app.get("/api/live-events", (req, res) => {
   req.on("close", () => {
     sseClients.delete(res);
   });
+});
+
+// Tiny "did anything change?" check for open pages (see broadcastLive)
+app.get("/api/live/version", async (req, res) => {
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  try {
+    if (!liveVersionCache || Date.now() - liveVersionCache.at > 1000) {
+      const rows = await db.query("SELECT key_name, key_value FROM settings WHERE key_name IN (?, ?)", [
+        "live_version_catalog",
+        "live_version_bookings",
+      ]);
+      const get = (k) => (rows || []).find((r) => r.key_name === k)?.key_value || "0";
+      liveVersionCache = { at: Date.now(), body: { catalog: get("live_version_catalog"), bookings: get("live_version_bookings") } };
+    }
+    res.json(liveVersionCache.body);
+  } catch (err) {
+    res.status(500).json({ error: "unavailable" });
+  }
 });
 
 // ===== Public JSON API (for the frontend to consume) =====
@@ -3580,7 +3625,14 @@ app.get("/api/settings", async (req, res) => {
   try {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     const settings = (await db.getSettings()) || {};
-    if (req.user && req.user.role === "admin") return res.json(settings);
+    if (req.user && req.user.role === "admin") {
+      // internal change stamps are not settings the admin edits
+      const visible = {};
+      Object.keys(settings).forEach((k) => {
+        if (!k.startsWith("live_version_")) visible[k] = settings[k];
+      });
+      return res.json(visible);
+    }
     const pub = {};
     PUBLIC_SETTING_KEYS.forEach((k) => {
       if (settings[k] !== undefined) pub[k] = settings[k];

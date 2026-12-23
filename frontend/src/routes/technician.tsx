@@ -200,6 +200,32 @@ function TechnicianPortal() {
     return () => clearInterval(interval);
   }, [profile?.id]);
 
+  // Live: when a booking is created / assigned / changed anywhere, refresh both lists silently
+  useEffect(() => {
+    if (!profile?.id) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onUpdate = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(async () => {
+        try {
+          const [assignedData, availableData] = await Promise.all([
+            fetchTechnicianBookings(profile.id),
+            fetchAvailableTechnicianJobs(profile.id),
+          ]);
+          setBookings((assignedData || []).filter((b: any) => !isExcludedCommercialQuote(b)));
+          setAvailableJobs((availableData || []).filter((b: any) => !isExcludedCommercialQuote(b)));
+        } catch {
+          // silent: the next update or the 12s poll will retry
+        }
+      }, 500);
+    };
+    window.addEventListener("bookings-updated", onUpdate);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("bookings-updated", onUpdate);
+    };
+  }, [profile?.id]);
+
   const loadBookings = async (techId: string) => {
     setIsLoading(true);
     try {

@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchAdminCatalog, fetchCustomizedServices } from "@/api/admin-api";
-import { withLivePaymentTypes } from "@/utils/advance";
-
-type Entry = { id: string; paymentType?: string };
+import { withLiveCatalog, type LiveEntry } from "@/utils/advance";
 
 /**
- * Returns the cart with each item's CURRENT "Amount paid online" setting from the database,
- * refreshed live when the admin edits services or customized items.
+ * Returns the cart with each item's CURRENT price and "Amount paid online" setting from the
+ * database, refreshed live when the admin edits services or customized items. Items added to the
+ * cart before an admin price change are shown and charged at the new price.
  */
-export function useLivePaymentTypes<T extends { id: string; paymentType?: string }>(cart: T[]): T[] {
-  const [entries, setEntries] = useState<Entry[]>([]);
+export function useLivePaymentTypes<T extends { id: string; price: number; paymentType?: string }>(cart: T[]): T[] {
+  const [entries, setEntries] = useState<LiveEntry[]>([]);
 
   useEffect(() => {
     let ctrl: AbortController | null = null;
@@ -22,10 +21,11 @@ export function useLivePaymentTypes<T extends { id: string; paymentType?: string
         fetchCustomizedServices(signal).catch(() => null),
       ]).then(([catalog, customized]) => {
         if (signal.aborted) return;
-        const list: Entry[] = [
-          ...((catalog?.services || []) as Entry[]),
-          ...((customized || []) as Entry[]),
-        ].map((e) => ({ id: e.id, paymentType: e.paymentType }));
+        // a custom-quote service is never charged from its stored price
+        const list: LiveEntry[] = [
+          ...((catalog?.services || []) as LiveEntry[]),
+          ...((customized || []) as LiveEntry[]),
+        ].map((e) => ({ id: e.id, paymentType: e.paymentType, price: Number(e.price) || 0, plans: e.plans || [] }));
         if (list.length) setEntries(list);
       });
     };
@@ -37,5 +37,5 @@ export function useLivePaymentTypes<T extends { id: string; paymentType?: string
     };
   }, []);
 
-  return useMemo(() => withLivePaymentTypes(cart, entries), [cart, entries]);
+  return useMemo(() => withLiveCatalog(cart, entries), [cart, entries]);
 }

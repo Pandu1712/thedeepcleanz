@@ -327,18 +327,18 @@ function CheckoutPage() {
 
   // Pricing calculations
   const itemTotal = useMemo(() => {
-    return cart.reduce((sum, item) => sum + (item.price || 0) * (item.qty || 1), 0);
-  }, [cart]);
+    return liveCart.reduce((sum, item) => sum + (item.price || 0) * (item.qty || 1), 0);
+  }, [liveCart]);
 
   const isCustomQuote = useMemo(() => {
-    return itemTotal === 0 || (cart.length > 0 && cart.every((i) => i.price === 0));
-  }, [itemTotal, cart]);
+    return itemTotal === 0 || (liveCart.length > 0 && liveCart.every((i) => i.price === 0));
+  }, [itemTotal, liveCart]);
 
   // A coupon was validated against a specific cart total (minimum order amount),
   // so it must be re-applied whenever the cart changes.
   const cartSignature = useMemo(
-    () => cart.map((i) => `${i.id}:${i.qty}:${i.price}`).join("|"),
-    [cart],
+    () => liveCart.map((i) => `${i.id}:${i.qty}:${i.price}`).join("|"),
+    [liveCart],
   );
   const lastCouponCartRef = useRef(cartSignature);
   useEffect(() => {
@@ -785,7 +785,7 @@ function CheckoutPage() {
                 coupon: couponCode || null,
                 discount: couponDiscount,
                 total: grandTotal,
-                items: cart.map((i) => ({
+                items: liveCart.map((i) => ({
                   id: i.id,
                   title: i.title,
                   price: i.price,
@@ -850,7 +850,7 @@ function CheckoutPage() {
           coupon: couponCode || null,
           discount: couponDiscount,
           total: grandTotal,
-          items: cart.map((i) => ({
+          items: liveCart.map((i) => ({
             id: i.id,
             title: i.title,
             price: i.price,
@@ -1449,7 +1449,7 @@ function CheckoutPage() {
                 </div>
               ) : (
                 <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                  {cart.map((item) => (
+                  {liveCart.map((item) => (
                     <div
                       key={item.id}
                       className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#F8FAF9] border border-slate-150"
