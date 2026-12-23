@@ -666,14 +666,19 @@ function AdminConsole({ onLogout }: { onLogout: () => void }) {
   const [users, setUsers] = useState<any[]>([]);
   const [newInquiryCount, setNewInquiryCount] = useState(0);
   useEffect(() => {
-    // Badge count of unanswered inquiries in the sidebar
-    fetchInquiries()
-      .then((list) =>
-        setNewInquiryCount(
-          list.filter((i) => !["contacted", "resolved"].includes(String(i.status || "").toLowerCase())).length,
-        ),
-      )
-      .catch(() => {});
+    // Badge count of unanswered inquiries in the sidebar — refreshed live when a customer
+    // sends a new inquiry / quote request or an admin changes one
+    const loadCount = () =>
+      fetchInquiries()
+        .then((list) =>
+          setNewInquiryCount(
+            list.filter((i) => !["contacted", "resolved"].includes(String(i.status || "").toLowerCase())).length,
+          ),
+        )
+        .catch(() => {});
+    loadCount();
+    window.addEventListener("bookings-updated", loadCount);
+    return () => window.removeEventListener("bookings-updated", loadCount);
   }, []);
   const [customizedServices, setCustomizedServices] = useState<AdminCustomizedService[]>([]);
   const [coupons, setCoupons] = useState<AdminCoupon[]>([]);

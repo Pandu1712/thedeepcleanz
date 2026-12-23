@@ -46,6 +46,17 @@ export function AdminInquiriesPanel({ onCountChange }: { onCountChange?: (newCou
     load();
   }, [load]);
 
+  // Live: new inquiries / quote requests appear without refreshing (silent, no spinner)
+  useEffect(() => {
+    const refresh = () => {
+      fetchInquiries()
+        .then((list) => setInquiries(list))
+        .catch(() => {});
+    };
+    window.addEventListener("bookings-updated", refresh);
+    return () => window.removeEventListener("bookings-updated", refresh);
+  }, []);
+
   useEffect(() => {
     onCountChange?.(inquiries.filter((i) => normalizeStatus(i.status) === "New").length);
   }, [inquiries, onCountChange]);

@@ -2836,6 +2836,7 @@ app.put("/api/users/:id/wallet", requireAdmin, async (req, res) => {
       return res.status(400).json({ error: "Valid wallet amount is required." });
     }
     await db.updateUserWallet(req.params.id, amount);
+    broadcastLive("BOOKINGS_UPDATED", { action: "wallet_update" });
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: "Could not update wallet." });
@@ -3870,6 +3871,7 @@ app.post("/api/inquiries", rateLimit("inquiries", 10, 60 * 60 * 1000), async (re
       console.warn("Could not send admin email for inquiry:", e.message);
     }
 
+    broadcastLive("BOOKINGS_UPDATED", { action: "inquiry_new" }); // admin Inquiries tab updates live
     return res.json({
       ok: true,
       id: inquiryId,
@@ -3935,6 +3937,7 @@ app.post("/api/quotes", rateLimit("inquiries", 10, 60 * 60 * 1000), async (req, 
       console.warn("Could not send admin email for quote inquiry:", e.message);
     }
 
+    broadcastLive("BOOKINGS_UPDATED", { action: "inquiry_new" }); // admin Inquiries tab updates live
     return res.json({
       ok: true,
       id: inquiryId,
@@ -3963,6 +3966,7 @@ app.patch("/api/inquiries/:id", requireAdmin, async (req, res) => {
     const status = allowed[String(req.body?.status || "contacted").toLowerCase()];
     if (!status) return res.status(400).json({ error: "Invalid status." });
     await db.updateInquiryStatus(req.params.id, status);
+    broadcastLive("BOOKINGS_UPDATED", { action: "inquiry_update" });
     return res.json({ ok: true });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -3972,6 +3976,7 @@ app.patch("/api/inquiries/:id", requireAdmin, async (req, res) => {
 app.delete("/api/inquiries/:id", requireAdmin, async (req, res) => {
   try {
     await db.deleteInquiry(req.params.id);
+    broadcastLive("BOOKINGS_UPDATED", { action: "inquiry_delete" });
     return res.json({ ok: true });
   } catch (err) {
     return res.status(500).json({ error: err.message });
